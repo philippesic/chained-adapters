@@ -33,7 +33,7 @@ LLAMA_SERVER = Path("artifacts/llama-cuda/bin/llama-server")
 QWEN4B_GGUF = Path("artifacts/gguf/qwen3-4b-bf16.gguf")
 QWEN14B_GGUF = Path(
     "/home/philip/.cache/huggingface/hub/models--Qwen--Qwen3-14B-GGUF/"
-    "snapshots/2704e84c56a0e923df471b50387124ef70671625/Qwen3-14B-Q4_K_M.gguf"
+    "snapshots/530227a7d994db8eca5ab5ced2fb692b614357fd/Qwen3-14B-Q4_K_M.gguf"
 )
 QWEN4B_TOK = (
     "/home/philip/.cache/huggingface/hub/models--Qwen--Qwen3-4B/"
