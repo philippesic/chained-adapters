@@ -586,7 +586,7 @@ def verify_candidates(
         d = stats.setdefault(dom, {"candidates": 0, "finished": 0, "verified": 0})
         d["candidates"] += 1
         resp = str(c["raw_response"])
-        if c.get("stop_type") != "stop" or THINK_CLOSE not in resp:
+        if c.get("stop_type") not in {"stop", "eos"} or THINK_CLOSE not in resp:
             continue
         head, _, tail = resp.partition(THINK_CLOSE)
         thinking = head.removeprefix("<think>").strip()

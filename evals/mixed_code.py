@@ -8,11 +8,11 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 from evals.humanevalplus import extract_code
-from evals.math500 import run_guarded
 from evals.persona import split_response
 from evals.types import Loaded, Problem, Score
 
@@ -143,7 +143,8 @@ def score_tasks(
         tests = list(p.meta.get("accept", [])) + list(p.meta.get("verify", []))
         imports = list(p.meta.get("imports", []))
         jobs.append((ex.code if ex.think_closed and ex.block_found else "", imports, tests))
-    exec_results = run_guarded(_exec_worker, jobs, workers, EXEC_TIMEOUT_S + 2.0)
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        exec_results: list[dict[str, Any] | None] = list(pool.map(_exec_worker, jobs))
     scores: list[Score] = []
     for p, ex, sp, res in zip(problems, extracted, spans_list, exec_results, strict=True):
         code_ok = bool(res and res.get("code_passed")) and ex.think_closed and ex.block_found
