@@ -113,3 +113,39 @@ def test_multiturn_templates_and_rendering() -> None:
     assert all(len(c.turns) == 4 for c in convs)
     prompt = render_history_prompt([("hi", "<think>secret</think>\nhello")], "next?", "sys")
     assert "secret" not in prompt and "hello" in prompt and "next?" in prompt
+
+
+def test_protect_and_restore_answer_roundtrip() -> None:
+    from tools.build_phase1_data import protect_answer, restore_answer
+
+    original = (
+        "Here is code using `x_val` and a link https://example.com/a:\n"
+        "```python\ndef f(x):\n    return x * 2\n```\n"
+        "The value is $x + 1$ so the answer is \\boxed{\\frac{3}{2}}."
+    )
+    masked, placeholders = protect_answer(original, protect_math=True)
+    assert "```python" not in masked and "\\boxed" not in masked and "`x_val`" not in masked
+    assert "https://example.com/a:" in placeholders[1] or "https://example.com/a" in placeholders[1]
+    assert len(placeholders) == 5
+    rewritten = masked.replace("Here is code using", "Look! Code using")
+    restored = restore_answer(rewritten, placeholders)
+    assert restored is not None
+    assert "```python\ndef f(x):\n    return x * 2\n```" in restored
+    assert "\\boxed{\\frac{3}{2}}" in restored
+    assert restore_answer(masked.replace("<<<P1>>>", ""), placeholders) is None
+    swapped = (
+        masked.replace("<<<P0>>>", "<<<TMP>>>")
+        .replace("<<<P1>>>", "<<<P0>>>")
+        .replace("<<<TMP>>>", "<<<P1>>>")
+    )
+    assert restore_answer(swapped, placeholders) is None
+
+
+def test_procedural_math_diversity_and_answers() -> None:
+    from tools.procedural_math import generate_procedural_math
+
+    items = generate_procedural_math(60, seed=101)
+    assert len(items) == 60
+    assert len({x["family"] for x in items}) >= 7
+    assert len({x["prompt"] for x in items}) == 60
+    assert all("\\boxed" in x["prompt"] and x["answer"] for x in items)
