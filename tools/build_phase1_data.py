@@ -935,6 +935,7 @@ def main() -> None:
     parser.add_argument("--out", type=Path, default=Path("artifacts/pareto-p1/data"))
     parser.add_argument("--max-seq-tokens", type=int, default=5120)
     parser.add_argument("--prompts-only", action="store_true")
+    parser.add_argument("--candidates-only", action="store_true")
     args = parser.parse_args()
 
     args.out.mkdir(parents=True, exist_ok=True)
@@ -960,6 +961,9 @@ def main() -> None:
     (args.out / "verify_stats.json").write_text(
         json.dumps(verify_stats, indent=2), encoding="utf-8"
     )
+    if args.candidates_only:
+        print(json.dumps({"verified_total": len(verified), "verify_stats": verify_stats}, indent=2))
+        return
     summary = rewrite_and_filter(
         verified, args.persona, args.out, max_seq_tokens=args.max_seq_tokens
     )
