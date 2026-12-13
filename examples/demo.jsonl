@@ -1,0 +1,4 @@
+{"id":"len-train","split":"train","source":"synthetic rehearsal","prompt":"How many things are in my Python list items?","thinking":"Use len on the list.","answer":"Count items with len.\n```python\nlen(items)\n```"}
+{"id":"sum-train","split":"train","source":"synthetic rehearsal","prompt":"Add all numbers in a Python list nums.","thinking":"Use Python built-in sum(nums).","answer":"Add numbers fast with sum.\n```python\nsum(nums)\n```"}
+{"id":"rate-dev","split":"dev","source":"synthetic rehearsal","prompt":"I sold 3 of 12 tickets. What percentage is that?","thinking":"3 / 12 = 0.25. Multiply by 100 to get 25%.","answer":"25% sold. Three divide twelve make quarter."}
+{"id":"rev-dev","split":"dev","source":"synthetic rehearsal","prompt":"Reverse a Python string s.","thinking":"Slice with step -1: s[::-1].","answer":"Flip string backward.\n```python\ns[::-1]\n```"}

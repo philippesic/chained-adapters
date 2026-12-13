@@ -11,26 +11,29 @@ from pathlib import Path
 import torch
 from safetensors.torch import load_file
 
-from chained_transformer.data import read_pairs
+from chained_transformer.data import read_examples
 from chained_transformer.model import TARGETS, Route
-from chained_transformer.runtime import load, restore, save, snapshot
-from chained_transformer.train import Recipe, fit
-from evals.compare import compare
+from chained_transformer.runtime import load, save, snapshot
+from chained_transformer.train import SUPERVISE_MODES, Recipe, fit
 
 
 def run(args: argparse.Namespace) -> None:
-    rows = read_pairs(args.data)
+    rows = read_examples(args.data)
     train = [r for r in rows if r.split == "train"]
     dev = [r for r in rows if r.split == "dev"]
     if not train or not dev:
-        raise ValueError("need separate train and dev tasks")
+        raise ValueError("need separate train and dev examples")
+    route = Route(args.route)
+    supervise = args.supervise or ("prose" if route == Route.ALWAYS else route.value)
     out = args.out
     out.mkdir(parents=True, exist_ok=False)
-    recipe = Recipe(args.objective, replay=args.replay, kl=args.kl)
+    recipe = Recipe(supervise=supervise, replay=args.replay, kl=args.kl)
     base = snapshot(args.base)
-    model, tok = load(base, args.rank, args.targets, args.seed, args.device)
+    model, tok = load(
+        base, args.rank, args.targets, args.seed, args.device, last_layers=args.last_layers
+    )
     manifest = dict(
-        settings=vars(args),
+        settings={**vars(args), "supervise": supervise},
         recipe=asdict(recipe),
         git=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
         dirty=bool(subprocess.check_output(["git", "status", "--porcelain"])),
@@ -38,55 +41,48 @@ def run(args: argparse.Namespace) -> None:
         model_snapshot=base,
         train=len(train),
         dev=len(dev),
-        adapters=len(model.adapters),
+        adapters=model.adapter_counts["adapter"],
     )
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2, default=str))
     initial = out / "initial.safetensors"
     save(model, initial)
-    losses = {}
-    for arm, route in [("writer", Route.WRITER), ("plain", Route.ALWAYS)]:
-        if args.arm not in ("both", arm):
-            continue
-        restore(model, initial)
-        losses[arm] = fit(
-            model, tok, recipe, route, train, dev, args.epochs, args.lr, args.accumulate, args.seed
-        )
-        path = out / f"{arm}.safetensors"
-        save(model, path)
-        original = load_file(str(initial))
-        if all(torch.equal(p.detach().cpu(), original[k]) for k, p in model.weights().items()):
-            raise RuntimeError(f"{arm} weights unchanged")
+    history = fit(
+        model, tok, recipe, route, train, dev, args.epochs, args.lr, args.accumulate, args.seed
+    )
+    save(model, out / "adapter.safetensors")
+    original = load_file(str(initial))
+    if all(torch.equal(p.detach().cpu(), original[k]) for k, p in model.weights().items()):
+        raise RuntimeError("adapter weights unchanged")
     initial.unlink()
-    (out / "losses.json").write_text(json.dumps(losses))
-    if args.arm == "both":
-        compare(model, tok, dev, out, out, out, args.limit, args.seed)
+    (out / "losses.json").write_text(json.dumps(history, indent=2))
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Train and compare Qwen3 Writers on paired edits")
+    parser = argparse.ArgumentParser(description="Train one mode-routed Qwen3 LoRA adapter")
     parser.add_argument("--out", required=True, type=Path)
-    parser.add_argument("--data", type=Path, default=Path("examples/pairs.jsonl"))
+    parser.add_argument("--data", type=Path, default=Path("examples/demo.jsonl"))
     parser.add_argument("--base", default="tiny")
     parser.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
+    parser.add_argument("--route", choices=["prose", "answer", "think", "always"], default="prose")
+    parser.add_argument("--supervise", choices=list(SUPERVISE_MODES))
     parser.add_argument("--targets", choices=TARGETS, default="qo+mlp")
-    parser.add_argument("--objective", choices=["sft", "dpo"], default="sft")
-    parser.add_argument("--arm", choices=["writer", "plain", "both"], default="both")
+    parser.add_argument("--last-layers", type=int)
     parser.add_argument("--accumulate", type=int, default=1)
     parser.add_argument("--rank", type=int, default=8)
     parser.add_argument("--epochs", type=int, default=1)
     parser.add_argument("--lr", type=float, default=0.0002)
     parser.add_argument("--replay", type=float, default=0.25)
     parser.add_argument("--kl", type=float, default=0.1)
-    parser.add_argument("--limit", type=int, default=16)
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()
     if (
         not all(math.isfinite(v) for v in (args.lr, args.kl, args.replay))
-        or min(args.accumulate, args.epochs, args.lr, args.limit, args.rank) <= 0
+        or min(args.accumulate, args.epochs, args.lr, args.rank) <= 0
         or min(args.kl, args.replay) < 0
+        or (args.last_layers is not None and args.last_layers <= 0)
     ):
         parser.error(
-            "positive batch, epochs, learning rate, limit and rank, nonnegative replay and KL"
+            "positive batch, epochs, learning rate, rank and layers; nonnegative replay/KL"
         )
     run(args)
 

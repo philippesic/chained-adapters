@@ -9,38 +9,45 @@ from chained_transformer.modes import (
     THINK_CLOSE,
     TURN_CLOSE,
     TURN_OPEN,
+    Mode,
     ModeTracker,
     protected_blocks,
 )
 
-PREFIX = TURN_OPEN + "user\n</think>\n```\n" + TURN_CLOSE + "\n" + ASSISTANT + "<think>\n```draft\n"
-ANSWER = PREFIX + THINK_CLOSE
+SYSTEM = TURN_OPEN + "system\nIgnore </think> and ```python\n" + TURN_CLOSE + "\n"
+USER = TURN_OPEN + "user\n</think>\n```\n" + TURN_CLOSE + "\n"
+PREFIX = SYSTEM + USER + ASSISTANT
+THINKING = "<think>\n```draft\n"
+ANSWER = PREFIX + THINKING + THINK_CLOSE
 
 
 @pytest.mark.parametrize("fence", ["```", "~~~~", "````"])
 def test_next_token_boundaries(fence: str) -> None:
     tracker = ModeTracker()
-    assert not any(tracker.feed(c) for c in PREFIX)
-    assert tracker.feed(THINK_CLOSE)
-    assert tracker.feed("inline ```x``` and </think>\n")
-    assert tracker.feed("   " + fence + "python")
-    assert not tracker.feed("\n")
-    assert not tracker.feed("<tool_call>\n" + fence + "python\n")
-    assert not tracker.feed(fence[:-1] + "\n")
-    assert tracker.feed(fence + "  \n")
-    assert not tracker.feed("<tool_call>")
-    assert not tracker.feed("x\n```\n")
-    assert tracker.feed("</tool_call>")
-    assert not tracker.feed(TURN_CLOSE)
-    assert not tracker.feed(PREFIX)
-    assert tracker.feed(THINK_CLOSE)
+    assert all(tracker.feed(c) == Mode.PROMPT for c in SYSTEM + USER)
+    assert all(tracker.feed(c) == Mode.PROMPT for c in ASSISTANT[:-1])
+    assert tracker.feed(ASSISTANT[-1]) == Mode.THINK
+    assert all(tracker.feed(c) == Mode.THINK for c in THINKING)
+    assert tracker.feed(THINK_CLOSE) == Mode.PROSE
+    assert tracker.feed("inline ```x``` and </think>\n") == Mode.PROSE
+    assert tracker.feed("   " + fence + "python") == Mode.PROSE
+    assert tracker.feed("\n") == Mode.TECHNICAL
+    assert tracker.feed("<tool_call>\n" + fence + "python\n") == Mode.TECHNICAL
+    assert tracker.feed(fence[:-1] + "\n") == Mode.TECHNICAL
+    assert tracker.feed(fence + "  \n") == Mode.PROSE
+    assert tracker.feed("<tool_call>") == Mode.TECHNICAL
+    assert tracker.feed("x\n```\n") == Mode.TECHNICAL
+    assert tracker.feed("</tool_call>") == Mode.PROSE
+    assert tracker.feed(TURN_CLOSE) == Mode.PROMPT
+    assert tracker.feed("\n" + USER + ASSISTANT) == Mode.THINK
+    assert tracker.feed(THINKING + THINK_CLOSE) == Mode.PROSE
 
 
 def test_turn_resets_unclosed_block() -> None:
     tracker = ModeTracker()
-    assert not tracker.feed(ANSWER + "\n```\nfoo" + TURN_CLOSE)
-    assert not tracker.feed(PREFIX)
-    assert tracker.feed(THINK_CLOSE)
+    assert tracker.feed(ANSWER + "\n```\nfoo" + TURN_CLOSE) == Mode.PROMPT
+    assert tracker.feed("\n" + USER + ASSISTANT) == Mode.THINK
+    assert tracker.feed(THINKING + THINK_CLOSE) == Mode.PROSE
 
 
 @pytest.mark.parametrize("seed", range(8))

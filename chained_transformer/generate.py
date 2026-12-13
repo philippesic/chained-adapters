@@ -7,42 +7,97 @@ from torch import Tensor
 from transformers import DynamicCache
 
 from chained_transformer.data import Tokenizer, encode
-from chained_transformer.model import Route, Writer
-from chained_transformer.modes import TURN_CLOSE, TURN_OPEN, ModeTracker
+from chained_transformer.model import ROUTE_SLOTS, ChainedModel, Route
+from chained_transformer.modes import TURN_CLOSE, TURN_OPEN, Mode, ModeTracker
+
+
+def sample_next(
+    logits: Tensor,
+    *,
+    temperature: float = 0.0,
+    top_p: float = 1.0,
+    top_k: int = 0,
+    generator: torch.Generator | None = None,
+) -> Tensor:
+    if temperature <= 0:
+        return logits.argmax(-1)
+    scaled = logits.float() / temperature
+    if top_k > 0:
+        k = min(top_k, scaled.shape[-1])
+        cutoff = torch.topk(scaled, k, dim=-1).values[..., -1:]
+        scaled = scaled.masked_fill(scaled < cutoff, float("-inf"))
+    if top_p < 1.0:
+        sorted_logits, sorted_indices = torch.sort(scaled, descending=True, dim=-1)
+        probs = sorted_logits.softmax(-1)
+        cumulative = probs.cumsum(-1) - probs
+        drop = cumulative > top_p
+        sorted_logits = sorted_logits.masked_fill(drop, float("-inf"))
+        scaled = torch.empty_like(scaled).scatter_(-1, sorted_indices, sorted_logits)
+    probs = scaled.softmax(-1)
+    return torch.multinomial(probs, num_samples=1, generator=generator).squeeze(-1)
 
 
 @dataclass
 class Session:
-    model: Writer
+    model: ChainedModel
     tokenizer: Tokenizer
     route: Route
     tracker: ModeTracker = field(default_factory=ModeTracker)
     cache: DynamicCache = field(default_factory=DynamicCache)
     processed: int = 0
-    active: int = 0
+    active: dict[str, int] = field(default_factory=dict)
     stop: str = "limit"
+
+    @property
+    def total_active(self) -> int:
+        return sum(self.active.values())
 
     @torch.no_grad()
     def advance(self, ids: list[int]) -> Tensor:
-        prose = [self.tracker.feed(self.tokenizer.decode([i])) for i in ids]
-        before = self.model.positions
+        modes = [self.tracker.feed(self.tokenizer.decode([i])) for i in ids]
+        before = dict(self.model.positions)
         result = self.model(
-            ids, prose, self.route, cache=self.cache, use_cache=True, logits_to_keep=1
+            ids, modes, self.route, cache=self.cache, use_cache=True, logits_to_keep=1
         )
-        self.active += self.model.positions - before
+        for slot, count in self.model.positions.items():
+            delta = count - before.get(slot, 0)
+            if delta:
+                self.active[slot] = self.active.get(slot, 0) + delta
         self.processed += len(ids)
         if result.cache is not self.cache or self.cache.get_seq_length() != self.processed:
             raise RuntimeError("expected a single growing Qwen cache")
         return result.logits[0, -1]
 
-    def complete(self, prefix: str, limit: int) -> tuple[str, bool]:
+    def complete(
+        self,
+        prefix: str,
+        limit: int,
+        *,
+        temperature: float = 0.0,
+        top_p: float = 1.0,
+        top_k: int = 0,
+        seed: int = 0,
+    ) -> tuple[str, bool]:
         if limit < 1:
             raise ValueError("token limit must be positive")
+        generator = (
+            torch.Generator(device=self.model.base.device).manual_seed(seed)
+            if temperature > 0
+            else None
+        )
         logits = self.advance(encode(self.tokenizer, prefix))
         self.stop = "limit"
         generated: list[int] = []
         for _ in range(limit):
-            token = int(logits.argmax())
+            token = int(
+                sample_next(
+                    logits.unsqueeze(0),
+                    temperature=temperature,
+                    top_p=top_p,
+                    top_k=top_k,
+                    generator=generator,
+                ).item()
+            )
             logits = self.advance([token])
             generated.append(token)
             if not self.tracker.assistant:
@@ -60,18 +115,29 @@ class Completion:
     response: str = ""
     stop: str = "limit"
     processed: int = 0
-    active: int = 0
-    calls: int = 0
+    active: dict[str, int] = field(default_factory=dict)
+    calls: dict[str, int] = field(default_factory=dict)
     thinking: int = 0
 
 
 @torch.no_grad()
 def complete_batch(
-    model: Writer, tokenizer: Tokenizer, route: Route, prefixes: list[str], limit: int
+    model: ChainedModel,
+    tokenizer: Tokenizer,
+    route: Route,
+    prefixes: list[str],
+    limit: int,
+    *,
+    temperature: float = 0.0,
+    top_p: float = 1.0,
+    top_k: int = 0,
+    seed: int = 0,
 ) -> list[Completion]:
     if limit < 1 or not prefixes:
         raise ValueError("a positive limit and at least one prompt are required")
     device = model.base.device
+    generator = torch.Generator(device=device).manual_seed(seed) if temperature > 0 else None
+    slot_map = ROUTE_SLOTS[route]
     cache = DynamicCache()
     trackers = [ModeTracker() for _ in prefixes]
     outputs = [Completion() for _ in prefixes]
@@ -85,22 +151,26 @@ def complete_batch(
     start = 0
     for step in range(limit):
         tokens = []
-        masks = []
-        enabled = []
+        mode_rows = []
+        row_slots: list[set[str]] = []
         for ids, tracker, out in zip(inputs, trackers, outputs, strict=True):
             pad = (width if step == 0 else 1) - len(ids)
-            flags = [tracker.feed(tokenizer.decode([t])) for t in ids]
-            count = {Route.BASE: 0, Route.ALWAYS: len(ids), Route.WRITER: sum(flags)}[route]
+            modes = [tracker.feed(tokenizer.decode([t])) for t in ids]
             out.processed += len(ids)
-            out.active += count
-            enabled.append(bool(count))
+            used: set[str] = set()
+            for mode in modes:
+                slot = slot_map.get(mode)
+                if slot:
+                    out.active[slot] = out.active.get(slot, 0) + 1
+                    used.add(slot)
+            row_slots.append(used)
             tokens.append([0] * pad + ids)
-            masks.append([False] * pad + flags)
+            mode_rows.append([Mode.PROMPT] * pad + modes)
         end = width + step
-        before = model.routing.calls
+        before = dict(model.routing.calls)
         result = model.batch(
             tokens,
-            masks,
+            mode_rows,
             route,
             cache=cache,
             use_cache=True,
@@ -110,15 +180,25 @@ def complete_batch(
         )
         if result.cache is not cache or cache.get_seq_length() != end:
             raise RuntimeError("batched cache lost its prefix")
-        calls = model.routing.calls - before
+        step_calls = {
+            slot: model.routing.calls.get(slot, 0) - before.get(slot, 0)
+            for slot in model.adapter_counts
+        }
+        next_tokens = sample_next(
+            result.logits[:, -1],
+            temperature=temperature,
+            top_p=top_p,
+            top_k=top_k,
+            generator=generator,
+        ).tolist()
         inputs = []
-        for i, token in enumerate(result.logits[:, -1].argmax(-1).tolist()):
+        for i, token in enumerate(next_tokens):
             out = outputs[i]
             if out.stop != "limit":
                 inputs.append([])
                 continue
-            if enabled[i]:
-                out.calls += calls
+            for slot in row_slots[i]:
+                out.calls[slot] = out.calls.get(slot, 0) + step_calls[slot]
             generated[i].append(token)
             if not trackers[i].thinking_done:
                 out.thinking += 1

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import StrEnum
 
 TURN_OPEN = "<|im_start|>"
 TURN_CLOSE = "<|im_end|>"
@@ -8,6 +9,13 @@ ASSISTANT = TURN_OPEN + "assistant\n"
 THINK_CLOSE = "</think>"
 TOOL_OPEN = "<tool_call>"
 TOOL_CLOSE = "</tool_call>"
+
+
+class Mode(StrEnum):
+    PROMPT = "prompt"
+    THINK = "think"
+    PROSE = "prose"
+    TECHNICAL = "technical"
 
 
 @dataclass
@@ -20,10 +28,16 @@ class ModeTracker:
     recent: str = ""
 
     @property
-    def writer(self) -> bool:
-        return self.thinking_done and not self.fence and not self.tool
+    def mode(self) -> Mode:
+        if not self.assistant:
+            return Mode.PROMPT
+        if not self.thinking_done:
+            return Mode.THINK
+        if self.fence or self.tool:
+            return Mode.TECHNICAL
+        return Mode.PROSE
 
-    def feed(self, piece: str) -> bool:
+    def feed(self, piece: str) -> Mode:
         for char in piece:
             self.recent = (self.recent + char)[-len(ASSISTANT) :]
             if self.recent.endswith((TURN_OPEN, TURN_CLOSE)):
@@ -33,7 +47,7 @@ class ModeTracker:
                 self.assistant = True
             elif self.assistant:
                 self._read(char)
-        return self.writer
+        return self.mode
 
     def _read(self, char: str) -> None:
         if not self.thinking_done:
@@ -63,15 +77,15 @@ def protected_blocks(answer: str) -> list[str]:
     blocks = []
     start = 0
     for i, char in enumerate(answer):
-        was_writer = tracker.writer
-        if tracker.feed(char) == was_writer:
+        was_prose = tracker.mode == Mode.PROSE
+        if (tracker.feed(char) == Mode.PROSE) == was_prose:
             continue
-        if was_writer:
+        if was_prose:
             start = i + 1 - len(TOOL_OPEN) if tracker.tool else answer.rfind("\n", 0, i) + 1
         else:
             blocks.append(answer[start : i + 1].rstrip("\n"))
-    ended_in_block = not tracker.writer
-    if not tracker.feed("\n"):
+    ended_in_block = tracker.mode != Mode.PROSE
+    if tracker.feed("\n") != Mode.PROSE:
         raise ValueError("unclosed code fence or tool call")
     if ended_in_block:
         blocks.append(answer[start:])
