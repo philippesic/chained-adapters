@@ -66,8 +66,17 @@ def format_multiblock(description: str, stub: str, name: str) -> str:
 
 def _exec_worker(job: tuple[str, list[str], list[str]]) -> dict[str, Any]:
     code, imports, tests = job
-    header = "\n".join(imports)
-    script = f"{header}\n{code}\n\n" + "\n".join(tests) + "\nprint('__PASS__')\n"
+    header_lines = [
+        "from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, "
+        "Sequence, Set, Tuple, Union"
+    ]
+    for mod in imports:
+        if mod.startswith(("import ", "from ")):
+            header_lines.append(mod)
+        elif mod.isidentifier() and mod != "__future__":
+            header_lines.append(f"import {mod}")
+    header = "\n".join(header_lines)
+    script = f"{header}\n\n{code}\n\n" + "\n".join(tests) + "\nprint('__PASS__')\n"
     env = {k: os.environ[k] for k in ENV_KEEP if k in os.environ}
     with tempfile.TemporaryDirectory(prefix="mc-exec-") as tmp:
         path = Path(tmp) / "run.py"

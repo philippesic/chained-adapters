@@ -203,36 +203,7 @@ def run_multiturn(
                 if not finished:
                     break
         elif mode == "rerendered":
-            history: list[tuple[str, str]] = []
-            for t_idx, prompt in enumerate(spec.turns):
-                prefix = render_history_prompt(history, prompt, system, strip_think=True)
-                comp = complete_batch(
-                    model,
-                    tok,
-                    route,
-                    [prefix],
-                    limit,
-                    temperature=temperature,
-                    top_p=top_p,
-                    top_k=top_k,
-                    seed=seed + c_idx * 10 + t_idx,
-                    loop_stop=True,
-                )[0]
-                finished = comp.stop == "turn_end"
-                turn_results.append(
-                    TurnResult(
-                        turn=t_idx + 1,
-                        prompt=prompt,
-                        response=comp.response,
-                        stop=comp.stop,
-                        finished=finished,
-                        active=dict(comp.active),
-                        persona_metrics=score_response_persona(persona, comp.response),
-                    )
-                )
-                history.append((prompt, comp.response))
-                if not finished:
-                    break
+            continue
         else:
             raise ValueError(f"unknown multiturn mode: {mode}")
         records.append(
@@ -244,6 +215,61 @@ def run_multiturn(
                 "turns": [asdict(t) for t in turn_results],
             }
         )
+    if mode == "rerendered":
+        for start in range(0, len(specs), 4):
+            chunk = specs[start : start + 4]
+            histories: list[list[tuple[str, str]]] = [[] for _ in chunk]
+            turn_lists: list[list[TurnResult]] = [[] for _ in chunk]
+            alive = [True for _ in chunk]
+            for t_idx in range(4):
+                active_idx = [j for j, ok in enumerate(alive) if ok]
+                if not active_idx:
+                    break
+                prefixes = [
+                    render_history_prompt(
+                        histories[j], chunk[j].turns[t_idx], system, strip_think=True
+                    )
+                    for j in active_idx
+                ]
+                comps = complete_batch(
+                    model,
+                    tok,
+                    route,
+                    prefixes,
+                    limit,
+                    temperature=temperature,
+                    top_p=top_p,
+                    top_k=top_k,
+                    seed=seed + (start + t_idx) * 10,
+                    loop_stop=True,
+                )
+                for j, comp in zip(active_idx, comps, strict=True):
+                    prompt = chunk[j].turns[t_idx]
+                    finished = comp.stop == "turn_end"
+                    turn_lists[j].append(
+                        TurnResult(
+                            turn=t_idx + 1,
+                            prompt=prompt,
+                            response=comp.response,
+                            stop=comp.stop,
+                            finished=finished,
+                            active=dict(comp.active),
+                            persona_metrics=score_response_persona(persona, comp.response),
+                        )
+                    )
+                    histories[j].append((prompt, comp.response))
+                    if not finished:
+                        alive[j] = False
+            for spec, t_res in zip(chunk, turn_lists, strict=True):
+                records.append(
+                    {
+                        "conv_id": spec.conv_id,
+                        "domain": spec.domain,
+                        "mode": mode,
+                        "route": route.value,
+                        "turns": [asdict(t) for t in t_res],
+                    }
+                )
     return records
 
 

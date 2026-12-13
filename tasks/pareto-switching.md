@@ -22,58 +22,49 @@ See the [experiment protocol](../docs/experiment.md) and
 
 ## Authorized
 
-2026-12-12 — Philip approved pivoting from the dual-audience blind-ballot Writer
-study to this Pareto-switching and composable-specialists direction, recording the
-plan, and refactoring the repo down to a bare usable state. GPU runs on the 5080
-(Phase 0 prompt baseline, feasibility check, Phase 1 Pareto sweep, Phase 2
-Thinker training) require a separate go once the 5080 is reachable.
+- 2026-12-12 — Philip approved pivoting from the dual-audience blind-ballot Writer
+  study to this Pareto-switching and composable-specialists direction, recording
+  the plan, and refactoring the repo down to a bare usable state.
+- 2026-12-13 — Philip authorized full overnight RTX 5080 execution through
+  Phase 0 and Phase 1 to reach an initial usable Pareto signal, with personas
+  **toddler**, **ultra-terse**, and **Gen Z**, deferring tool-call training rows
+  (reallocated to mixed coding) and incorporating `gpt-6.3-astra`'s plan review.
 
 ## Done when
 
 1. **Phase 0 (Prompt baseline):** Qwen3-4B with persona system prompts
-   (`caveman`, `toddler`, `ultra-terse`) is measured on dev MATH500, HumanEval+
-   and IFEval (plus a multi-turn stability check) to identify where prompting
-   leaks into reasoning or collapses under difficulty.
+   (`toddler`, `ultra-terse`, `genz`) is measured on mixed prose+code, dev
+   MATH500, persona-only prompts, and multi-turn conversations to identify where
+   prompting leaks into reasoning or collapses under difficulty.
 2. **Phase 1 (Extreme-persona Writer Pareto frontier):** Sweeping update strength
-   across `plain` (`always`), single-switch (`answer`), multi-switch (`prose`),
-   and `static` (Writer weights on `always`) resolves whether mid-response
-   switching dominates static adaptation on `(persona adherence, technical
-   accuracy)`.
-3. **Phase 2 (Unchained Thinker + composition):** An independently trained
-   `think`-only specialist improves technical accuracy while leaving visible
-   behavior intact, and composes cleanly (`compose`) with an unseen Writer
-   adapter without joint training.
+   across `plain` (`always`), single-switch (`answer`, matched `--supervise
+   prose`), multi-switch (`prose`), and same-weight `prose`/`answer`/`always`
+   evaluations resolves whether mid-response switching dominates static
+   adaptation on `(persona adherence, technical accuracy)` on genuinely mixed
+   prose+code and regression benchmarks.
+3. **Phase 2 (Unchained Thinker + composition):** Deferred until Phase 1 verdict.
 
 Record a go, revision or stop decision after each phase before scaling.
 
 ## State
 
-- 2026-12-12 — Philip decided to reframe the project around Pareto-frontier
-  specialist switching: stress-testing the Writer slot with extreme personas
-  (caveman, toddler) alongside clean prose, and pairing it with a Thinker-only
-  slot whose technical training leaves the visible Writer untouched.
-- 2026-12-12 — Repo refactored to a bare usable state on CPU:
-  - Retired the dual-audience `Pair`, DPO, `evals/compare.py`, `evals/rate.py`,
-    and `evals/review.py` blind-ballot machinery.
-  - Generalized `ModeTracker` to four explicit modes (`prompt`, `think`, `prose`,
-    `technical`) and `ChainedModel` to named LoRA slots with optional
-    `--last-layers` support and six routes (`base`, `prose`, `answer`, `think`,
-    `always`, `compose`).
-  - Updated `evals/predict.py` to support base + `--system` prompt baselines,
-    single adapters with optional `--route` overrides (`static` control),
-    composable `--thinker` + `--writer` runs, and optional sampling.
-  - Offline CPU gate passes (`uv run --locked python -m tools.check`).
-- 2026-12-11 — The 5080 was offline in T3, timed out over Tailscale and had no
-  LAN route. Check machine availability before proposing GPU work.
+- 2026-12-13 — `5080-UBUNTU` RTX 5080 (16 GB VRAM) verified active with PyTorch
+  2.14.0+cu130 and cached `Qwen/Qwen3-4B` (`1cfa9a72`).
+- 2026-12-13 — Reviewed plan with `gpt-6.3-astra`; implemented P0 engineering
+  fixes (selective `lm_head` projection with gradient equivalence tests, compact
+  top-k sampling, warmup+cosine schedule, max-token guard, repetition loop stop,
+  single-fingerprint grading, tilde fence alignment) and built `evals/persona.py`,
+  `evals/mixed_code.py`, and `evals/multiturn.py`.
+- 2026-12-13 — GPU feasibility verified on `Qwen/Qwen3-4B` (`qo+mlp`, rank 8):
+  4,096 tokens = 10.05 GB allocated; 6,144 tokens = 10.97 GB allocated.
 
 ## Next
 
-When the 5080 is reachable and Philip authorizes GPU work:
-1. Run `tools.feasibility` on Qwen3-4B at 4,096 tokens for `prose`, `think`, and
-   `always`.
-2. Run the Phase 0 zero-training prompt baseline (`evals.predict --base
-   Qwen/Qwen3-4B --system ...`) on dev MATH500, HumanEval+ and IFEval to map
-   where system-prompted personas lose accuracy or drop character.
-3. Build a ~500–1,000 example rewritten-prose dataset from Qwen3-4B's own
-   verified thinking and code for one extreme persona and run the Phase 1 Pareto
-   sweep (`always` vs. `answer` vs. `prose`).
+1. Complete decode timing preflight and oracle checks for mixed-code benchmark.
+2. Run Phase 0 cheap screen (`toddler`, `ultra-terse`, `genz` vs. `base`) on
+   32 mixed-code + 32 math + 32 persona + 8x4 multi-turn; pick sharpest persona.
+3. Build verified on-policy Phase 1 Writer dataset (128-row sanity check ->
+   768 train / 128 dev / 100 audit) with placeholder-protected prose rewrites,
+   post-rewrite verification, and 100-row audit.
+4. Run Phase 1 Pareto sweep (`prose`, `answer`, `always`, same-weight ablations)
+   and report 2D Pareto frontier + go/revise/stop verdict.
