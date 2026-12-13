@@ -1,43 +1,49 @@
 # Chained Transformer
 
-**Can Qwen explain the same correct result better to different readers without losing technical accuracy?**
+**Can hot-swapping independently trained specialists mid-response beat static fine-tuning on the Pareto frontier between reasoning and voice?**
 
-Suppose someone sold 3 of 12 tickets. A newcomer asking how to calculate the percentage
-needs a method they can reuse. An analyst asking for the percentage alone needs `25%`.
-The calculation is identical. A good explanation depends on what the reader is trying to do.
+A single Qwen3 model shares one attention KV cache across an entire response, while
+[ModeTracker](chained_transformer/modes.py) classifies every token into one of four
+modes: `prompt`, `think`, `prose`, or `technical` (fenced code and tool calls).
+Lightweight LoRA adapters plug into two independent slots without rebuilding the cache:
 
-We let Qwen3 work out the answer with its original weights. Once it finishes thinking,
-a small trainable addition called the **Writer** takes over the prose. Fenced code and
-tool calls switch back to the original model. Both read the same conversation history.
-
-The risk is easy to miss. The Writer can see correct reasoning and still give the wrong
-answer. In an [earlier trial](results/lora-4b-screening/result.md), a writing adapter
-removed unwanted formatting and damaged task performance. We judge the finished answer.
+- **Writer slot (`prose`)** — active on visible prose after `</think>`, returning to
+  the frozen base model for fenced code blocks and `<tool_call>` spans. We stress-test
+  this with extreme personas (such as caveman or toddler speak) as well as clean prose,
+  measuring whether multi-switch routing holds voice *and* passes executable code/math
+  where system prompting, plain LoRAs, and single-switch adapters break down.
+- **Thinker slot (`think`)** — active only inside `<think>...</think>`, leaving the
+  visible base model untouched so technical optimization (math/code SFT or RL) avoids
+  alignment tax and can compose directly (`compose`) with an unseen Writer adapter.
 
 ## Where things stand
 
-The next step is to review paired answers with Philip. Training, comparison and blind
-rating work on CPU. We still need to measure Qwen3-4B memory on the 5080 and test
-whether people prefer the results. [Current task](tasks/writer.md) · [Experiment and decision rules](docs/experiment.md)
-· [Prior findings](FINDINGS.md)
+The repository is stripped down to a bare, tested CPU foundation for the three-phase
+Pareto study: prompt baselines, extreme-persona Writer sweeps, and composable
+Thinker + Writer runs. GPU feasibility and Phase 0 baselines await the 5080.
+[Current task](tasks/pareto-switching.md) · [Experiment protocol](docs/experiment.md)
+· [Architecture](docs/design.md) · [Prior findings](FINDINGS.md)
 
-## Try the workflow
+## Quickstart
 
-Run these commands from the repository root on Linux with uv and Python 3.11.15 installed.
+Run from the repository root on Linux x86-64 with `uv` and Python 3.11.15 installed:
 
 ```sh
 uv sync --locked
 git config core.hooksPath .githooks
 uv run --locked python -m tools.check
-OMP_NUM_THREADS=2 uv run --locked python -m chained_transformer --out artifacts/demo
 ```
 
-This trains two small adapters on [four synthetic examples](examples/pairs.jsonl)
-(two training rows and two evaluation rows) using a randomly initialized miniature Qwen3.
-Expect meaningless text and failed answers. The rehearsal checks that the paths work.
-Use a fresh output directory each time.
+Train a tiny rehearsal Writer (`prose`), Thinker (`think`), and Plain (`always`)
+adapter on [four synthetic examples](examples/demo.jsonl) with a miniature random Qwen3:
 
-Read `summary.json` for completion, preserved content and adapter use. For blind review,
-look only at `ballots.jsonl` until rating is done. [Development](docs/development.md)
-covers independent training, rating, benchmark checks and recovery.
-[Design](docs/design.md) explains exactly where the switch happens.
+```sh
+OMP_NUM_THREADS=2 uv run --locked python -m chained_transformer --route prose --out artifacts/demo-prose
+OMP_NUM_THREADS=2 uv run --locked python -m chained_transformer --route think --out artifacts/demo-think
+OMP_NUM_THREADS=2 uv run --locked python -m chained_transformer --route always --supervise prose --out artifacts/demo-plain
+```
+
+Expect meaningless text on the random tiny model; this verifies training, routing,
+and checkpointing end to end. See [Development](docs/development.md) for benchmark
+prediction (including `--system` prompt baselines, `--route always` static controls,
+and `--thinker`/`--writer` composition), grading, and GPU feasibility checks.

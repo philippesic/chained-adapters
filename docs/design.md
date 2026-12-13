@@ -1,76 +1,80 @@
-# How one answer is produced
+# Architecture
 
-The **Thinker** is the original Qwen3 model with frozen weights. The **Writer**
-is that same model plus small trainable low-rank matrix updates (LoRA).
-A single conversation has one cache of attention keys and values, the model's
-stored representation of earlier tokens. Switching never rebuilds that history.
+A frozen Qwen3 base model shares one attention KV cache across every turn and
+every span. Lightweight LoRA adapters attach to selected linear projections and
+activate token by token according to a deterministic state machine—never
+rebuilding the cache.
 
-## The boundary predicts the next token
+## Token modes and handoffs
 
-[ModeTracker](../chained_transformer/modes.py) reads each input token before selecting
-the weights that predict the next token. Training and generation both feed it the
-tokenizer's pieces, preserving state across pieces.
+[ModeTracker](../chained_transformer/modes.py) is the single source of truth
+shared by training and decoding. Feeding each decoded token piece updates its
+state and returns the `Mode` used to predict the **next** token:
 
-| Text just read | Who predicts next |
+| Text just read | Next-token `Mode` |
 |---|---|
-| User prompt, assistant header, reasoning | Thinker |
-| First assistant `</think>` | Writer |
-| Opening fence through its line break, or `<tool_call>` | Thinker |
-| Closing fence through its line break, or `</tool_call>` | Writer |
-| Turn end | Thinker |
+| System turn, user turn, `<|im_end|>`, `<|im_start|>` | `prompt` |
+| `<|im_start|>assistant\n` and reasoning before `</think>` | `think` |
+| First assistant `</think>`, closing fence `\n`, or `</tool_call>` | `prose` |
+| Opening fence through `\n`, or `<tool_call>` outside a fence | `technical` |
 
-An opening fence is proposed by the Writer. It cannot know the future. Three or
-more backticks or tildes start a fenced line. A matching run at least as long on
-a line by itself closes it. Inline snippets and equations stay with the Writer.
-A token spanning a boundary cannot be split. The mode after its last character
-controls the next prediction. Prompts use Qwen3's user and assistant markers with
-thinking enabled. This project does not support arbitrary chat templates.
+Three or more backticks or tildes on their own line open a fence; a matching run
+at least as long on a line by itself closes it. Inline code and equations stay
+in `prose`. Chat markers inside system or user turns stay in `prompt`. An
+unclosed block resets cleanly at `<|im_end|>`.
 
-[Session](../chained_transformer/generate.py) processes the prefix once and appends
-one token per step. It checks the identity and length of the cache after each call.
-Later base predictions can depend on earlier Writer states. In particular, a second
-turn here keeps the entire first turn, including its reasoning. That tests cache
-continuity and differs from reformatting a conversation that drops prior reasoning.
+## Routes and adapter slots
 
-## What is learned
+[ChainedModel](../chained_transformer/model.py) wraps target projections
+(`mlp`, `qo+mlp`, or `all`, across all layers or only `--last-layers N`) with
+`SwitchedLinear`. Each wrapped projection holds a `ModuleDict` of zero-initialized
+LoRA adapters (`down` and `up`) keyed by slot name.
 
-[Writer](../chained_transformer/model.py) wraps selected linear layers. Each update
-is a down projection followed by an initially zero up projection, with scale one.
-The default changes the attention query and output projections plus three feed-forward
-projections. `mlp` uses only the latter. `all` adds attention keys and values.
-The base control bypasses the update. A mixed forward pass computes an update and
-selects it only at active positions. Counters distinguish module calls from active
-positions. A batch can mix reasoning and prose. Each row has its own tracker.
-Run one batch at a time because the layers share a routing mask. Activation
-checkpointing saves that mask for each layer and restores it during backward
+| `Route` | Active mapping (`Mode -> slot`) | Purpose |
+|---|---|---|
+| `base` | `{}` | Frozen base control (zero adapter calls) |
+| `prose` | `prose -> adapter` | Multi-switch Writer (base on `think` and `technical`) |
+| `answer` | `prose, technical -> adapter` | Single-switch post-`</think>` control |
+| `think` | `think -> adapter` | Thinker-only specialist (frozen visible output) |
+| `always` | all modes `-> adapter` | Plain fine-tune or Static control |
+| `compose` | `think -> think`, `prose -> writer` | Independent Thinker + Writer in one KV cache |
+
+Adapter weights are saved under slot-agnostic parameter names
+(`layers.{i}.{proj}.{down,up}.weight`), so any trained checkpoint can be loaded
+into `"adapter"`, `"think"`, or `"writer"`—even when composed adapters have
+different ranks, target projections, or `--last-layers` depths. Every forward
+pass verifies exact per-slot call counts against the active mask. Activation
+checkpointing saves and restores the active routing mask during backward
 recomputation.
 
-[Pairs](../chained_transformer/data.py) provide the user prompt, inner reasoning,
-original and revised answers. The renderer surrounds the reasoning with Qwen3 tags
-and standard newlines. Keep the recorded inner text verbatim. The chosen and rejected
-answers share one encoded prefix. Reject empty reasoning, injected chat markers,
-altered fenced blocks or tool calls, lost required strings and cross-split tasks.
-These checks do not verify source rights, semantic equivalence or duplicate paraphrases.
+## Data and supervised training
 
-[Training](../chained_transformer/train.py) learns the revised prose. The supervised
-objective never asks the model to reproduce rejected wording. Optional direct
-preference optimization uses the difference in sequence log probabilities relative
-to the frozen base. Unchanged pairs still use supervision.
+[Example](../chained_transformer/data.py) rows hold `id`, `split` (`train`,
+`dev`, `audit`), `source`, `prompt`, `thinking`, `answer`, and optional `system`.
+Validation rejects empty fields, injected chat markers, unclosed code or tool
+blocks, duplicate IDs, and prompts crossing splits.
 
-Replay rewards predicting preserved tokens. The KL penalty discourages drifting from
-the base distribution on those tokens. Both use the revised context and average
-separately over protected spans after the handoff and over initial reasoning.
-Only Plain needs the initial reasoning term. Writer has no active weights there.
-After the handoff, even frozen computations can carry gradients back to earlier
-Writer choices. This distinction keeps long reasoning from diluting the code signal.
+[Recipe](../chained_transformer/train.py) trains one adapter with SFT over the
+selected `--supervise` span (`prose`, `answer`, or `think`):
 
-Supervised training uses one trainable forward pass per row. With KL enabled,
-a frozen pass supplies reference states. The output layer scores at most 128
-positions at once and recomputes those scores during backward. Preference training
-also keeps a graph for the rejected answer and needs its own memory check.
+- Primary loss is mean negative log likelihood over the supervised mode(s).
+- Optional `--replay` and `--kl` preservation terms average separately over each
+  non-target assistant mode (`think`, `prose`, `technical`), skipping `think`
+  under `prose` and `answer` routes where the adapter never executes before
+  `</think>`. Separate averaging keeps long thinking traces from diluting
+  shorter code or prose preservation signals.
+- Logit projection runs in 128-token checkpointed chunks to bound VRAM.
 
-[The runner](../chained_transformer/__main__.py) shuffles rows by seed, accumulates
-gradients over a configurable number of examples and reports development loss on
-revised prose each epoch. [Comparison](../evals/compare.py) reloads one checkpoint
-at a time. [Runtime](../chained_transformer/runtime.py) maps the four conditions to
-weights and routing and identifies reusable predictions.
+## Inference and evaluation
+
+- [Session](../chained_transformer/generate.py) handles incremental cached
+  decoding (including multi-turn continuity) and verifies cache identity and
+  length after every step.
+- `complete_batch` runs left-padded batched decoding with greedy or seeded
+  top-k/top-p sampling and tracks per-slot `active` token counts and `calls`.
+- [predict](../evals/predict.py) generates resumable benchmark JSONL files for
+  base (`--base`, with optional `--system`), single adapter (`--adapter`, with
+  optional `--route` override for the `static` control), or composed runs
+  (`--thinker` + `--writer`).
+- [run](../evals/run.py) grades frozen splits for MATH500, HumanEval+, IFEval,
+  and IFBench (`final` only), treating unfinished or cap-hit rows as failures.

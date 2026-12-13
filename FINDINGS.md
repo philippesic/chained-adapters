@@ -1,13 +1,27 @@
 # Findings
 
-## What carries into the Writer study
+## What carries into the Pareto-switching study
 
-The original work isolated changes to one part of an answer. It did not establish a
-portable code gain. The [4B writing failure](results/lora-4b-screening/result.md),
-[incorrect code grading](results/prefix-reachability/result.md) and [short replay
-in B5](results/b5-pilot/result.md) explain why we check the whole answer, grade
-actual solutions and match the original reasoning in both training conditions.
-No human preference result exists for the new Writer.
+Earlier studies proved that mid-response routing structurally isolates untouched
+modes bit-for-bit, while also revealing three traps the new
+[experiment protocol](docs/experiment.md) explicitly avoids:
+
+1. **Format mismatch causes fake interference.** The [4B writing failure](results/lora-4b-screening/result.md)
+   trained on raw StackExchange answers with empty thinking, taking on a forum
+   persona and breaking tasks. Rewriting prose after the model's own verified
+   thinking separates true interference from data-format damage.
+2. **Post-thinking code-only repair has almost no ceiling.** [Prefix reachability](results/prefix-reachability/result.md)
+   showed that once thinking commits to a wrong plan, a code-only adapter
+   recovers 0 of 7 failures—which motivates optimizing the `think` slot directly
+   for technical gains while keeping the `prose` slot for voice and extreme
+   personas.
+3. **Unmatched replay biases plain controls.** [B5 pilot](results/b5-pilot/result.md)
+   shrank plain fine-tuning's thinking 5× via short replay traces. Comparing full
+   Pareto curves across matched update strengths avoids mistaking replay bias or
+   a gentler learning rate for a routing win.
+
+No GPU results exist yet for the extreme-persona Pareto sweep or composable
+Thinker + Writer runs.
 
 ## Earlier studies
 

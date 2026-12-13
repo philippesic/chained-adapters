@@ -1,95 +1,116 @@
-# What would justify switching?
+# Experiment protocol: Pareto-optimal specialist switching
 
-A Writer is useful if readers prefer its answers and it preserves technical ability
-at a level of writing quality where simpler methods lose it. Keeping the original
-weights frozen only guarantees that we never update them. A bad explanation can
-misstate a result, introduce a bug in a later code block or derail the next turn.
+Static fine-tuning, replay, and weight merging often suffice when two objectives
+agree (such as accurate reasoning and polite assistant prose). Mid-response
+switching earns its keep only where static weights hit a **Pareto wall**—when
+pushing one skill (an extreme persona or aggressive technical optimization)
+degrades the other.
 
-## Compare four answers to each prompt
+Instead of comparing one checkpoint per method, every phase traces a **2D Pareto
+curve** by sweeping update strength (learning rate, steps, or rank) and checking
+whether routed switching dominates static controls at matched strength.
 
-| Condition | What changes | What we learn |
-|---|---|---|
-| Base | Original Qwen3, adapter bypassed | Starting quality and accuracy |
-| Writer | Adapter trained and used on visible prose after thinking | Candidate |
-| Static | Exact Writer checkpoint active everywhere, including the prompt | Value of switching with weights held fixed |
-| Plain | Separate adapter trained and used everywhere | Whether ordinary adaptation can do as well |
+## Conditions and controls
 
-Static applies the same update on every token. This avoids rounding from rewriting
-the underlying weights. Plain and Writer start identically and see the same edits
-with the full original reasoning. Both can replay preserved code and tool calls and
-penalize drift from the base model's predictions. Plain also gets these safeguards
-on reasoning, where Writer is already bypassed. [Each span has its own weight
-in the loss](design.md#what-is-learned).
-The [B5 pilot](../results/b5-pilot/result.md) used much shorter reasoning for replay.
-That makes its plain baseline a poor estimate of what a well-tuned one can do.
+Every comparison draws from the same frozen Qwen3 snapshot and reports actual
+per-slot adapter activity alongside benchmark scores:
 
-## First pilot, proposed
+| Condition | Route | What changes | What we learn |
+|---|---|---|---|
+| Base | `base` | No adapter, no persona prompt | Starting accuracy and voice |
+| Prompted Base | `base` + `--system` | Persona instruction in system prompt | Zero-training baseline; exposes leakage into `<think>` or multi-turn collapse |
+| Plain | `always` | Adapter trained and active on every token (with replay/KL) | Best static fine-tuning baseline |
+| Static | `always` (on Writer checkpoint) | Exact Writer weights active everywhere | Isolates switching value with weights held fixed |
+| Single-Switch | `answer` | Adapter active on everything after `</think>` (incl. code) | [Staged Decoding](https://arxiv.org/abs/2602.24210) control; tests whether returning to base for code helps |
+| Multi-Switch Writer | `prose` | Adapter active only on visible prose; base on `<think>`, code, tools | Candidate Writer architecture |
+| Thinker-Only | `think` | Adapter active only inside `<think>...</think>` | Candidate anti-alignment-tax Thinker |
+| Composed | `compose` | Independent `think` + `prose` adapters in one KV cache | Zero-joint-training modularity |
 
-1. **Set the writing target with people.** Review about 20 examples with Philip.
-   Use the same underlying task in two natural phrasings. Check that the expert prompt
-   hasn't quietly added a requirement that changes the problem. Include everyday
-   explanations, code, quantitative answers and explicit formatting requests.
-   Hold out edits for auditing the rewriter. Keep good originals unchanged.
-2. **Establish data quality.** Start with verified Qwen3-4B answers with thinking
-   enabled. Copy the reasoning exactly. Edit only the prose, preserving facts,
-   commands, code and results. Check source permission and split by underlying task
-   before rewriting. Audit omissions, invented experience and contradictions by hand.
-   Reject training overlap with benchmarks. See the [source ledger](data-licences.md).
-3. **Test sensitivity before spending.** Give the blind rubric clear improvements,
-   attractive wrong answers, identical pairs and the old failed writing samples if
-   recoverable. Reject a rubric that rewards the old failure. Measure cap hits,
-   memory and time on representative lengths. Size comparisons from observed paired
-   disagreement, grouping both audiences and repeated samples by underlying task.
-   If the test cannot resolve the chosen margins, redesign it before a long run.
-4. **Start small.** Train a single Writer on Qwen3-4B and a matched plain control.
-   Begin with supervised edits and query/output plus feed-forward adapters. Check
-   failures before expanding to preference training or more layers. Tune each method
-   with equal opportunity on development tasks. Compare several training strengths
-   at similar blind preference, so a gentler update cannot masquerade as a routing win.
-   The default CLI settings exercise the workflow. They are not selected hyperparameters.
+An optional `--last-layers N` sweep tests whether restricting hot-swapped
+adapters to upper layers reduces KV-cache drift across prose-to-code and
+multi-turn transitions without hurting style strength.
 
-## Score the answers
+## Three phases
 
-- **Reader benefit.** Show all distinct answers to a prompt once in random order.
-  Check each for correctness, completeness and compliance. Rank usable answers by
-  how well they help this reader act, allowing ties. Compare each condition with
-  base. A usable answer beats a failure. Two failures or a tie earn half credit
-  each. Report failures and preference by audience. Review fixed reasoning and
-  end-to-end answers on separate ballots. Final ratings need fresh, independently
-  generated answers, with Philip's ratings reported separately.
-- **Faithful handoff.** Continue the same verified reasoning for each condition.
-  Flag altered protected blocks, missing literals and wrong exact answers.
-  These guards cannot establish factual correctness. Review the text as well.
-- **End to end.** Generate from the user prompt, count timeouts and missing answers
-  as failures, and check math, executable code, instructions and follow-ups separately.
-  A good handoff score cannot compensate for broken reasoning or a failed task.
-  Measure truncation, reasoning length and actual adapter activity. Use matched
-  sampling and repeated draws for final results. The current greedy runner is diagnostic.
-- **Keep tests independent.** The [frozen splits](../evals/data/benchmark-splits.json)
-  reserve unseen tasks. HumanEval+ has been inspected and is development only.
-  Select an untouched executable code test before a final claim. Do not tune on final IDs.
+### Phase 0: Prompt baseline (zero training)
 
-## Decision before scaling
+Before training any adapter, measure Qwen3-4B with 2–3 persona system prompts
+(such as `caveman`, `toddler`, `ultra-terse`) on dev MATH500, HumanEval+ and
+IFEval, plus a short multi-turn probe.
 
-Proposed starting thresholds, subject to the sensitivity check above. With 100 fresh
-tasks in both phrasings, require the lower end of a task-grouped 95% interval for
-Writer preference over base to exceed 50%. A single task with two phrasings counts
-as one independent task. For each technical outcome require the paired lower bound
-on the change from base to exceed −5 percentage points. Freeze margins, sample sizes,
-sampling settings and the acceptable writing-quality match before opening final results.
+- Measure both **technical pass rate** and **persona adherence** (and whether
+  persona leaks into `<think>` or code blocks, or drops off on harder problems
+  and later turns).
+- If prompting already hits the target persona with zero accuracy loss and
+  multi-turn stability, raise the difficulty or strictness of the voice before
+  training.
 
-Claim a switching advantage only if equally preferred plain and static controls clearly
-lose technical accuracy (upper bound below the damage margin). Prefer the simpler
-method if it matches both goals. Stop if the Writer cannot improve communication
-or breaks correctness. Overlapping uncertainty or incomparable writing quality
-leaves the comparison unresolved. Defer serving, multiple voices and larger models.
+### Phase 1: Extreme-persona Writer Pareto frontier
 
-## What already exists
+1. **Clean data construction.** Generate verified Qwen3-4B answers with thinking
+   enabled. Keep the original `<think>` trace and all fenced code / tool blocks
+   verbatim. Rewrite only the visible prose into the target persona (starting
+   with ~500–1,000 examples). Validate every row with `chained_transformer.data`
+   and check [data licences](data-licences.md) and benchmark overlap.
+2. **Strength sweep.** Train `plain` (`always`), `single-switch` (`answer`), and
+   `multi-switch` (`prose`) across 3–4 learning rates from gentle to aggressive
+   (plus `static` by evaluating the `prose` checkpoint under `--route always`).
+3. **Evaluate the 2D frontier.**
+   - **X-axis (persona strength):** automated style/lexical classifier or rubric
+     on visible prose, verified by a small human spot check.
+   - **Y-axis (technical integrity):** executable code pass rate (dev HumanEval+
+     first; an untouched code benchmark for final claims), dev MATH500, and
+     explanation faithfulness (prose preserves the final answer and does not
+     contradict the code block).
 
-[Staged Decoding](https://arxiv.org/abs/2602.24210) is the closest comparison.
-It separates reasoning and answering with adapters for instruction following and
-privacy, and reports trade-offs in task utility. [Activated LoRA in PEFT](https://github.com/huggingface/peft/pull/2609)
-and its [llama.cpp discussion](https://github.com/ggml-org/llama.cpp/discussions/15213)
-cover an adapter activated after an invocation sequence with a reusable base prefix.
-Our experiment asks about reader benefit and repeated switching around technical
-content. Switching itself is established prior work.
+**Go criterion for Phase 1:** At a persona strength where the voice is clearly
+sustained, `prose` stays within 5 points of `base` on technical benchmarks while
+`plain` and `static` drop meaningfully below it—and `prose` preserves code
+blocks better than `answer` (single-switch). If `plain` matches `prose` along
+the whole curve, prefer the simpler method or increase conflict strength.
+
+### Phase 2: Unchained Thinker and zero-joint-training composition
+
+1. **Freeze the Writer, train the Thinker.** Train a `think`-only specialist
+   (`--route think`) on verifiable math/code reasoning data (SFT or later RLVR)
+   alongside a matched `plain` (`always`) control across 3 update strengths.
+2. **Evaluate the 2D frontier.**
+   - **X-axis (technical gain):** dev MATH500 and executable code pass rate.
+   - **Y-axis (behavior preservation):** IFEval strict/loose compliance on the
+     final answer, non-thinking behavior (bit-identical to base by construction
+     when `think` is off), and thinking-drift failures (cases where the frozen
+     base Writer misreads or garbles the Thinker's reasoning).
+3. **Composition test.** Load the best `think` checkpoint and an independently
+   trained Phase 1 `prose` checkpoint together via `--thinker ... --writer ...`
+   (`compose`) with zero joint training. Check whether technical gains and
+   persona adherence both survive inside one shared KV cache.
+
+**Keep splits independent.** [Frozen splits](../evals/data/benchmark-splits.json)
+reserve unseen `final` IDs. HumanEval+ has been inspected in earlier work and is
+development-only; select an untouched executable code test before any final
+claim. Use matched sampling (Qwen3 thinking defaults: temperature 0.6, top-p
+0.95, top-k 20) and repeated draws for final numbers.
+
+## Prior work and positioning
+
+Mid-response adapter activation is already established; our claim must rest on
+the Pareto trade-off and composable multi-switch behavior:
+
+- [Activated LoRA (aLoRA)](https://arxiv.org/abs/2512.17910) and
+  [PEFT #2609](https://github.com/huggingface/peft/pull/2609) establish
+  single-handoff KV-cache reuse after an invocation string.
+- [Staged Decoding](https://arxiv.org/abs/2602.24210) swaps LoRA adapters once
+  at `</think>` for reasoning-trace vs. final-answer control (our `answer`
+  control).
+- [MoLoRA](https://arxiv.org/abs/2603.15965) routes independently trained LoRAs
+  per token via vocabulary or learned gating.
+- [MoL2](https://www.mindlab.im/updates/serving-causal-encoder-decoder-models-with-mol2)
+  restricts adapters to upper layers/FFNs to keep a shared global KV cache
+  across frequent mid-generation switches (informing our `--last-layers` option).
+- [Caramelo](https://ia-caramelo.com/paper) shows a plain style LoRA trained on
+  clean rewritten base drafts can preserve reasoning—why Phase 1 sweeps update
+  strength and tests extreme personas rather than assuming polite prose causes
+  interference.
+- [PRISM](https://arxiv.org/abs/2603.18507) and
+  [AO-DA](https://doi.org/10.48550/arxiv.2610.09772) document that persona
+  prompts and persona-heavy context degrade coding, math, and structured logic.
