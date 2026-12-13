@@ -149,3 +149,50 @@ def test_procedural_math_diversity_and_answers() -> None:
     assert len({x["family"] for x in items}) >= 7
     assert len({x["prompt"] for x in items}) == 60
     assert all("\\boxed" in x["prompt"] and x["answer"] for x in items)
+
+
+def test_judge_and_bootstrap_helpers(tmp_path: object) -> None:
+    from pathlib import Path
+
+    from tools.judge_phase1 import _parse_judge_json, build_pareto_html, paired_bootstrap_ci
+    from tools.run_phase1 import _resolve_condition
+
+    parsed = _parse_judge_json('Result: {"adherence": 4, "leakage": 1, "faithfulness": 5}')
+    assert parsed == {"adherence": 4, "leakage": 1, "faithfulness": 5}
+    assert _parse_judge_json('{"adherence": 6, "leakage": 1, "faithfulness": 5}') is None
+
+    ci = paired_bootstrap_ci({"a": 1.0, "b": 1.0, "c": 1.0}, {"a": 0.0, "b": 0.0, "c": 0.0})
+    assert ci["diff"] == 1.0 and ci["ci_lo"] == 1.0 and ci["ci_hi"] == 1.0
+
+    out_html = Path(str(tmp_path)) / "report.html"
+    build_pareto_html(
+        {
+            "base": {
+                "mixed_code_32": {"prose_adherence": 0.1, "joint_pass": 0.8},
+                "math500_32": {"pass": 0.7},
+                "persona_32": {"prose_adherence": 0.1},
+            },
+            "prose_3e4": {
+                "mixed_code_32": {"prose_adherence": 0.8, "joint_pass": 0.78},
+                "math500_32": {"pass": 0.7},
+                "persona_32": {"prose_adherence": 0.82},
+            },
+            "prose_3e4__as_always": {
+                "mixed_code_32": {"prose_adherence": 0.75, "joint_pass": 0.6},
+                "math500_32": {"pass": 0.55},
+                "persona_32": {"prose_adherence": 0.78},
+            },
+        },
+        {},
+        {},
+        "toddler",
+        out_html,
+    )
+    text = out_html.read_text(encoding="utf-8")
+    assert "<svg" in text and "prose_3e4__as_always" in text
+
+    runs_dir = Path(str(tmp_path)) / "runs"
+    c1 = _resolve_condition("prose_3e4__as_answer", "toddler", runs_dir, "/base")
+    assert c1["route"] == "answer" and c1["adapter"] == runs_dir / "prose_3e4"
+    c2 = _resolve_condition("prompted", "genz", runs_dir, "/base")
+    assert c2["base"] == "/base" and c2["system"] is not None
