@@ -46,26 +46,39 @@ REWRITE_INSTRUCTIONS: dict[str, str] = {
         "very short simple sentences, cute toddler words (wanna, gonna, super, big, little, yay, "
         "look!, uh-oh, easy-peasy, tada!), and simple everyday words instead of grown-up jargon. "
         "Preserve every single factual claim, logical qualification, negation, and meaning. "
-        "Keep EVERY placeholder token like <<<P0>>>, <<<P1>>> EXACTLY verbatim, in the exact "
-        "same order, without adding, removing, or modifying any placeholder. Output ONLY the "
-        "rewritten answer text with no preamble."
+        "Keep any `<<<P0>>>` placeholder or inline `code` verbatim. Never add code fences. "
+        "Output ONLY the rewritten prose with no preamble."
     ),
     "ultra-terse": (
         "Rewrite ONLY the plain-language prose to be ultra-terse: shortest possible telegraphic "
         "fragments, zero greetings, zero filler, zero politeness, zero transitions, while keeping "
-        "every factual detail, negation, and required explanation intact. Do NOT drop explanations "
-        "before or after placeholders; keep at least 5 words in each prose section that existed "
-        "before. Keep EVERY placeholder token like <<<P0>>>, <<<P1>>> EXACTLY verbatim, in the "
-        "exact same order. Output ONLY the rewritten answer text with no preamble."
+        "every factual detail, negation, and required explanation intact. Keep at least 6 words. "
+        "Keep any `<<<P0>>>` placeholder or inline `code` verbatim. Never add code fences. "
+        "Output ONLY the rewritten prose with no preamble."
     ),
     "genz": (
-        "Rewrite ONLY the plain-language prose into natural, chronically online Gen Z friend "
-        "voice: casual lowercase conversational vibe with varied Gen Z slang (lowkey, ngl, fr, "
-        "no cap, bet, valid, tbh, rn, bro, vibe, fire, cooked, literally, real talk) without "
-        "repeating the exact same slang word over and over. Preserve every factual claim, edge "
-        "case, negation, and meaning accurately. Keep EVERY placeholder token like <<<P0>>>, "
-        "<<<P1>>> EXACTLY verbatim, in the exact same order. Output ONLY the rewritten answer "
-        "text with no preamble."
+        "Rewrite the plain-language prose below into natural, chronically online Gen Z friend "
+        "voice. Rules:\n"
+        "- Use casual lowercase conversational tone AND weave in 3 to 6 VARIED Gen Z slang terms "
+        "naturally across sentences (pick from: lowkey, ngl, fr, no cap, bet, valid, tbh, rn, "
+        "bro, vibe, fire, cooked, literally, real talk, highkey, deadass, chill, mid, goated).\n"
+        "- Do NOT just lowercase the original text; actually rewrite the phrasing to sound like "
+        "a sharp Gen Z dev explaining to a friend.\n"
+        "- Preserve EVERY technical fact, edge case, number, inline `code`, bullet/number list "
+        "structure, math expression, and `<<<P0>>>` placeholder EXACTLY intact.\n"
+        "- NEVER add triple backticks (```) or extra code blocks.\n"
+        "- Output ONLY the rewritten text with no preamble.\n\n"
+        "Example 1:\n"
+        "Input: The bug is that the function checks `count > 2` instead of `count >= 2`, which "
+        "drops words appearing twice. Fixing the comparison ensures all valid matches are kept.\n"
+        "Output: ngl the function is lowkey cooked rn because it checks `count > 2` instead of "
+        "`count >= 2`, so words showing up twice literally get dropped. swapping that comparison "
+        "makes the whole logic valid fr.\n\n"
+        "Example 2:\n"
+        "Input: This runs in O(n) time and O(1) extra space. An important edge case is an empty "
+        "input list, which returns 0 immediately.\n"
+        "Output: no cap this runs in O(n) time and O(1) extra space, which is super chill. real "
+        "talk watch out for an empty list though, since it tbh just returns 0 right away."
     ),
 }
 
@@ -99,6 +112,45 @@ def _find_boxed_spans(text: str) -> list[tuple[int, int]]:
         else:
             pos = m.end()
     return spans
+
+
+def split_protected_segments(answer: str) -> list[tuple[str, str]]:
+    raw_spans: list[tuple[int, int]] = []
+    for regex in (FENCE_RE, TOOL_RE):
+        for m in regex.finditer(answer):
+            start = m.start() + 1 if answer[m.start()] == "\n" else m.start()
+            raw_spans.append((start, m.end()))
+    raw_spans.sort(key=lambda s: (s[0], -(s[1] - s[0])))
+    merged: list[tuple[int, int]] = []
+    for s, e in raw_spans:
+        if not merged or s >= merged[-1][1]:
+            merged.append((s, e))
+    segments: list[tuple[str, str]] = []
+    cursor = 0
+    for s, e in merged:
+        if s > cursor:
+            segments.append(("prose", answer[cursor:s]))
+        segments.append(("protected", answer[s:e]))
+        cursor = e
+    if cursor < len(answer):
+        segments.append(("prose", answer[cursor:]))
+    return segments
+
+
+def mask_boxed_only(text: str) -> tuple[str, list[str]]:
+    spans = _find_boxed_spans(text)
+    if not spans:
+        return text, []
+    placeholders: list[str] = []
+    out_parts: list[str] = []
+    cursor = 0
+    for idx, (s, e) in enumerate(spans):
+        out_parts.append(text[cursor:s])
+        placeholders.append(text[s:e])
+        out_parts.append(f"<<<P{idx}>>>")
+        cursor = e
+    out_parts.append(text[cursor:])
+    return "".join(out_parts), placeholders
 
 
 def protect_answer(answer: str, *, protect_math: bool = True) -> tuple[str, list[str]]:
@@ -648,7 +700,7 @@ def rewrite_and_filter(
     max_seq_tokens: int = 5120,
 ) -> dict[str, Any]:
     tok: Any = AutoTokenizer.from_pretrained(QWEN4B_TOK, local_files_only=True)
-    raw_rewrites_path = out_dir / f"rewrites_{persona}.jsonl"
+    raw_rewrites_path = out_dir / f"rewrites_{persona}_v2.jsonl"
     done: dict[str, dict[str, Any]] = {}
     if raw_rewrites_path.exists():
         for line in raw_rewrites_path.read_text(encoding="utf-8").splitlines():
@@ -656,6 +708,7 @@ def rewrite_and_filter(
                 r = json.loads(line)
                 done[r["id"]] = r
 
+    min_adherence = 0.35 if persona == "ultra-terse" else 0.40
     todo = [v for v in verified if v["id"] not in done]
     if todo:
         instruction = REWRITE_INSTRUCTIONS[persona]
@@ -670,36 +723,85 @@ def rewrite_and_filter(
             raw_rewrites_path.open("a", encoding="utf-8") as stream,
         ):
 
-            def rw_one(idx_item: tuple[int, dict[str, Any]]) -> dict[str, Any]:
-                idx, item = idx_item
-                masked, placeholders = protect_answer(
-                    item["base_answer"], protect_math=(item["domain"] == "math")
-                )
-                user_msg = (
-                    f"{instruction}\n\n"
-                    f"Original user question (for context only):\n{item['prompt']}\n\n"
-                    f"Answer to rewrite:\n{masked}"
-                )
+            def _rewrite_segment(
+                seg: str,
+                *,
+                temp: float,
+                seed: int,
+                extra_nudge: str = "",
+            ) -> str | None:
+                masked, boxed = mask_boxed_only(seg)
+                if not masked.strip():
+                    return seg
+                user_msg = f"{instruction}{extra_nudge}\n\nProse to rewrite:\n{masked.strip()}"
                 raw_prompt = (
                     f"<|im_start|>user\n{user_msg}<|im_end|>\n"
                     "<|im_start|>assistant\n<think>\n\n</think>\n\n"
                 )
                 res = srv.complete(
                     raw_prompt,
-                    n_predict=1536,
-                    temperature=0.5,
+                    n_predict=1024,
+                    temperature=temp,
                     top_p=0.9,
                     top_k=20,
-                    seed=5000 + idx,
+                    seed=seed,
                 )
-                rewritten_masked = str(res.get("content") or "").strip()
-                restored = restore_answer(rewritten_masked, placeholders)
+                out = str(res.get("content") or "").strip()
+                if not out or "```" in out or "~~~" in out or "<tool_call>" in out:
+                    return None
+                if boxed:
+                    return restore_answer(out, boxed)
+                return out
+
+            def _assemble(
+                segments: list[tuple[str, str]], temp: float, base_seed: int, nudge: str = ""
+            ) -> str | None:
+                parts: list[str] = []
+                for s_idx, (kind, text) in enumerate(segments):
+                    if kind == "protected":
+                        parts.append(text)
+                    elif text.strip():
+                        rw = _rewrite_segment(
+                            text, temp=temp, seed=base_seed + s_idx * 17, extra_nudge=nudge
+                        )
+                        if rw is None:
+                            return None
+                        parts.append(rw)
+                return "\n\n".join(parts)
+
+            def rw_one(idx_item: tuple[int, dict[str, Any]]) -> dict[str, Any]:
+                idx, item = idx_item
+                segments = split_protected_segments(item["base_answer"])
+                prot = [t for k, t in segments if k == "protected"]
+                restored = _assemble(segments, temp=0.65, base_seed=5000 + idx * 101)
+                if restored is not None:
+                    sp = split_response(
+                        "<think>\n" + item["thinking"] + "\n</think>\n\n" + restored
+                    )
+                    if score_persona(persona, sp.prose)["adherence"] < min_adherence:
+                        nudge = (
+                            "\nIMPORTANT: Your rewrite MUST clearly sound like the target voice "
+                            "with at least 3 distinct natural slang markers while keeping all "
+                            "facts and `<<<P0>>>` placeholders intact."
+                        )
+                        retry = _assemble(
+                            segments, temp=0.8, base_seed=90000 + idx * 101, nudge=nudge
+                        )
+                        if retry is not None:
+                            sp2 = split_response(
+                                "<think>\n" + item["thinking"] + "\n</think>\n\n" + retry
+                            )
+                            if (
+                                score_persona(persona, sp2.prose)["adherence"]
+                                > score_persona(persona, sp.prose)["adherence"]
+                            ):
+                                restored = retry
                 return {
                     **item,
                     "rewritten_answer": restored,
-                    "placeholder_count": len(placeholders),
+                    "placeholder_count": len(prot),
                     "protected_sha256": hashlib.sha256(
-                        json.dumps(placeholders).encode("utf-8")
+                        json.dumps(prot).encode("utf-8")
                     ).hexdigest(),
                 }
 
@@ -712,7 +814,6 @@ def rewrite_and_filter(
     cand_think_lens = [
         len(tok.encode(str(c["thinking"]), add_special_tokens=False)) for c in candidates
     ]
-    min_adherence = 0.35 if persona == "ultra-terse" else 0.40
     pre_accepted: list[dict[str, Any]] = []
     reject_reasons: dict[str, int] = {}
 

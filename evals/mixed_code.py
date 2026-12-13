@@ -78,7 +78,11 @@ def _exec_worker(job: tuple[str, list[str], list[str]]) -> dict[str, Any]:
     header = "\n".join(header_lines)
     script = f"{header}\n\n{code}\n\n" + "\n".join(tests) + "\nprint('__PASS__')\n"
     env = {k: os.environ[k] for k in ENV_KEEP if k in os.environ}
-    with tempfile.TemporaryDirectory(prefix="mc-exec-") as tmp:
+    base_tmp = os.environ.get("TMPDIR")
+    if not base_tmp or not os.path.isdir(base_tmp):
+        base_tmp = "/tmp"
+        env["TMPDIR"] = base_tmp
+    with tempfile.TemporaryDirectory(prefix="mc-exec-", dir=base_tmp) as tmp:
         path = Path(tmp) / "run.py"
         path.write_text(script, encoding="utf-8")
         proc = subprocess.Popen(
