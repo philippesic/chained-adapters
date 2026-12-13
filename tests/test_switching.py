@@ -225,3 +225,76 @@ def test_sampling_is_reproducible_by_seed() -> None:
     )
     assert a[0].response == b[0].response
     assert a[0].response != c[0].response
+
+
+@pytest.mark.parametrize(
+    ("route", "supervise", "replay", "kl"),
+    [
+        (Route.PROSE, "prose", 0.25, 0.1),
+        (Route.PROSE, "prose", 0.0, 0.0),
+        (Route.ANSWER, "prose", 0.25, 0.1),
+        (Route.ANSWER, "answer", 0.25, 0.1),
+        (Route.THINK, "think", 0.25, 0.1),
+        (Route.ALWAYS, "prose", 0.25, 0.1),
+    ],
+)
+def test_selective_recipe_loss_matches_full_projection_gradients(
+    route: Route, supervise: str, replay: float, kl: float
+) -> None:
+    from chained_transformer.train import SUPERVISE_MODES
+
+    model, tok = load("tiny", 4, "qo+mlp", 5, "cpu")
+    with torch.no_grad():
+        for k, p in model.weights().items():
+            if k.endswith("up.weight"):
+                p.normal_(0, 0.04)
+    seq = sequence(ROW, tok)
+    full_tokens, full_kl = scores(model, seq, route, target_modes=None, reference=bool(kl))
+    modes = seq.modes[seq.prompt_length - 1 : -1]
+    primary_modes = SUPERVISE_MODES[supervise]
+    primary = torch.tensor([m in primary_modes for m in modes])
+    ref_loss = -full_tokens[primary].mean()
+    if replay > 0 or kl > 0:
+        penalty = kl * full_kl - replay * full_tokens
+        for mode in (Mode.THINK, Mode.PROSE, Mode.TECHNICAL):
+            if mode in primary_modes:
+                continue
+            if mode == Mode.THINK and route in {Route.PROSE, Route.ANSWER}:
+                continue
+            mask = torch.tensor([m == mode for m in modes])
+            if mask.any():
+                ref_loss = ref_loss + penalty[mask].mean()
+    ref_loss.backward()
+    ref_grads = {
+        k: (p.grad.clone() if p.grad is not None else torch.zeros_like(p))
+        for k, p in model.weights().items()
+    }
+    model.zero_grad(set_to_none=True)
+    actual_loss = Recipe(supervise=supervise, replay=replay, kl=kl).loss(model, tok, ROW, route)
+    torch.testing.assert_close(actual_loss, ref_loss, atol=1e-6, rtol=1e-5)
+    actual_loss.backward()
+    for k, p in model.weights().items():
+        actual_g = p.grad if p.grad is not None else torch.zeros_like(p)
+        torch.testing.assert_close(actual_g, ref_grads[k], atol=1e-6, rtol=1e-4)
+
+
+def test_repetition_loop_detector() -> None:
+    from chained_transformer.generate import has_repetition_loop
+
+    assert not has_repetition_loop([1, 2, 3] * 20)
+    assert has_repetition_loop([1, 2, 3, 4] * 32)
+    assert has_repetition_loop(list(range(200)) + list(range(32)) * 4)
+    assert not has_repetition_loop(list(range(200)))
+
+
+def test_fit_max_tokens_and_schedule() -> None:
+    from chained_transformer.train import fit, schedule_scale
+
+    assert schedule_scale(0, 10, 0.2, True) == pytest.approx(0.5)
+    assert schedule_scale(1, 10, 0.2, True) == pytest.approx(1.0)
+    assert schedule_scale(9, 10, 0.2, True) < 0.1
+    model, tok = load("tiny", 4, "mlp", 5, "cpu")
+    train = [r for r in ROWS if r.split == "train"]
+    dev = [r for r in ROWS if r.split == "dev"]
+    with pytest.raises(ValueError, match="exceeds max_tokens"):
+        fit(model, tok, Recipe("prose"), Route.PROSE, train, dev, 1, 1e-3, 1, 0, max_tokens=10)

@@ -81,6 +81,7 @@ def predict(
     top_p: float = 1.0,
     top_k: int = 0,
     seed: int = 0,
+    loop_stop: bool = False,
     resume: bool = False,
 ) -> None:
     if batch_size < 1 or limit < 1 or not problems:
@@ -116,6 +117,7 @@ def predict(
             top_p,
             top_k,
             seed,
+            loop_stop,
             [(p.benchmark, p.task_id, p.prompt) for p in problems],
         ],
         runs,
@@ -160,6 +162,7 @@ def predict(
                 top_p=top_p,
                 top_k=top_k,
                 seed=seed + i,
+                loop_stop=loop_stop,
             )
             for j, (p, result) in enumerate(zip(batch, results, strict=True)):
                 if i + j < start:
@@ -192,6 +195,7 @@ def main() -> None:
     parser.add_argument("--system")
     parser.add_argument("--system-file", type=Path)
     parser.add_argument("--split", choices=["dev", "final"], default="dev")
+    parser.add_argument("--max-problems", type=int)
     parser.add_argument("--limit", type=int, required=True)
     parser.add_argument("--batch-size", type=int, default=1)
     parser.add_argument("--device", choices=["cpu", "cuda"])
@@ -199,12 +203,17 @@ def main() -> None:
     parser.add_argument("--top-p", type=float, default=1.0)
     parser.add_argument("--top-k", type=int, default=0)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--loop-stop", action="store_true")
     parser.add_argument("--resume", action="store_true")
     args = parser.parse_args()
     if args.system and args.system_file:
         parser.error("pass either --system or --system-file, not both")
     system = args.system_file.read_text().strip() if args.system_file else args.system
     ids = json.loads(SPLITS.read_text())["benchmarks"][args.benchmark].get(args.split)
+    if args.max_problems is not None:
+        if args.max_problems < 1:
+            parser.error("max-problems must be positive")
+        ids = ids[: args.max_problems] if ids else ids
     if not ids or args.limit < 1 or args.batch_size < 1:
         parser.error("need split IDs, a positive batch size and generation limit")
     loaded = BENCHMARKS[args.benchmark].load(None, None)
@@ -225,6 +234,7 @@ def main() -> None:
         top_p=args.top_p,
         top_k=args.top_k,
         seed=args.seed,
+        loop_stop=args.loop_stop,
         resume=args.resume,
     )
 

@@ -50,21 +50,28 @@ def make_prompt(task_prompt: str) -> str:
 
 def fenced_blocks(text: str) -> list[tuple[str, str]]:
     blocks = []
-    ticks_open = 0
+    fence_char = ""
+    fence_len = 0
     info = ""
     body: list[str] = []
     for line in text.split("\n"):
         stripped = line.strip()
-        ticks = len(stripped) - len(stripped.lstrip("`"))
-        if ticks_open == 0:
-            if ticks >= 3 and "`" not in stripped[ticks:]:
-                ticks_open, info, body = ticks, stripped[ticks:].strip(), []
-        elif ticks >= ticks_open and stripped == "`" * ticks:
-            blocks.append((info, "\n".join(body)))
-            ticks_open = 0
+        if fence_len == 0:
+            if stripped.startswith(("```", "~~~")):
+                ch = stripped[0]
+                run = len(stripped) - len(stripped.lstrip(ch))
+                rest = stripped[run:]
+                if ch == "~" or "`" not in rest:
+                    fence_char, fence_len, info, body = ch, run, rest.strip(), []
+                    continue
         else:
+            run = len(stripped) - len(stripped.lstrip(fence_char))
+            if run >= fence_len and stripped == fence_char * run:
+                blocks.append((info, "\n".join(body)))
+                fence_char, fence_len = "", 0
+                continue
             body.append(line)
-    if ticks_open:
+    if fence_len:
         blocks.append((info, "\n".join(body)))
     return blocks
 

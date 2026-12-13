@@ -24,8 +24,17 @@ def sample_next(
     scaled = logits.float() / temperature
     if top_k > 0:
         k = min(top_k, scaled.shape[-1])
-        cutoff = torch.topk(scaled, k, dim=-1).values[..., -1:]
-        scaled = scaled.masked_fill(scaled < cutoff, float("-inf"))
+        top_logits, top_indices = torch.topk(scaled, k, dim=-1)
+        if top_p < 1.0:
+            sorted_logits, order = torch.sort(top_logits, descending=True, dim=-1)
+            sorted_indices = top_indices.gather(-1, order)
+            probs = sorted_logits.softmax(-1)
+            cumulative = probs.cumsum(-1) - probs
+            sorted_logits = sorted_logits.masked_fill(cumulative > top_p, float("-inf"))
+            pick = torch.multinomial(sorted_logits.softmax(-1), num_samples=1, generator=generator)
+            return sorted_indices.gather(-1, pick).squeeze(-1)
+        pick = torch.multinomial(top_logits.softmax(-1), num_samples=1, generator=generator)
+        return top_indices.gather(-1, pick).squeeze(-1)
     if top_p < 1.0:
         sorted_logits, sorted_indices = torch.sort(scaled, descending=True, dim=-1)
         probs = sorted_logits.softmax(-1)
@@ -35,6 +44,24 @@ def sample_next(
         scaled = torch.empty_like(scaled).scatter_(-1, sorted_indices, sorted_logits)
     probs = scaled.softmax(-1)
     return torch.multinomial(probs, num_samples=1, generator=generator).squeeze(-1)
+
+
+LOOP_PERIODS = (1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64)
+
+
+def has_repetition_loop(tokens: list[int], min_span: int = 128) -> bool:
+    n = len(tokens)
+    if n < min_span:
+        return False
+    for period in LOOP_PERIODS:
+        repeats = max(4, (min_span + period - 1) // period)
+        span = period * repeats
+        if n < span:
+            continue
+        unit = tokens[n - period :]
+        if all(tokens[n - (r + 1) * period : n - r * period] == unit for r in range(1, repeats)):
+            return True
+    return False
 
 
 @dataclass
@@ -77,6 +104,7 @@ class Session:
         top_p: float = 1.0,
         top_k: int = 0,
         seed: int = 0,
+        loop_stop: bool = False,
     ) -> tuple[str, bool]:
         if limit < 1:
             raise ValueError("token limit must be positive")
@@ -107,6 +135,9 @@ class Session:
             if self.tokenizer.decode([token]) == "<|endoftext|>":
                 self.stop = "end_of_text"
                 break
+            if loop_stop and has_repetition_loop(generated):
+                self.stop = "loop"
+                break
         return self.tokenizer.decode(generated), False
 
 
@@ -118,6 +149,8 @@ class Completion:
     active: dict[str, int] = field(default_factory=dict)
     calls: dict[str, int] = field(default_factory=dict)
     thinking: int = 0
+    mode_tokens: dict[str, int] = field(default_factory=dict)
+    handoffs: int = 0
 
 
 @torch.no_grad()
@@ -132,6 +165,7 @@ def complete_batch(
     top_p: float = 1.0,
     top_k: int = 0,
     seed: int = 0,
+    loop_stop: bool = False,
 ) -> list[Completion]:
     if limit < 1 or not prefixes:
         raise ValueError("a positive limit and at least one prompt are required")
@@ -141,6 +175,7 @@ def complete_batch(
     cache = DynamicCache()
     trackers = [ModeTracker() for _ in prefixes]
     outputs = [Completion() for _ in prefixes]
+    prev_modes: list[Mode | None] = [None for _ in prefixes]
     generated: list[list[int]] = [[] for _ in prefixes]
     inputs = [encode(tokenizer, p) for p in prefixes]
     width = max(map(len, inputs))
@@ -153,12 +188,28 @@ def complete_batch(
         tokens = []
         mode_rows = []
         row_slots: list[set[str]] = []
-        for ids, tracker, out in zip(inputs, trackers, outputs, strict=True):
+        for idx, (ids, tracker, out) in enumerate(zip(inputs, trackers, outputs, strict=True)):
             pad = (width if step == 0 else 1) - len(ids)
             modes = [tracker.feed(tokenizer.decode([t])) for t in ids]
             out.processed += len(ids)
             used: set[str] = set()
             for mode in modes:
+                if step > 0:
+                    out.mode_tokens[mode.value] = out.mode_tokens.get(mode.value, 0) + 1
+                    prev = prev_modes[idx]
+                    if (
+                        prev in {Mode.PROSE, Mode.TECHNICAL}
+                        and mode
+                        in {
+                            Mode.PROSE,
+                            Mode.TECHNICAL,
+                        }
+                        and mode != prev
+                    ):
+                        out.handoffs += 1
+                    prev_modes[idx] = mode
+                elif ids:
+                    prev_modes[idx] = mode
                 slot = slot_map.get(mode)
                 if slot:
                     out.active[slot] = out.active.get(slot, 0) + 1
@@ -209,6 +260,8 @@ def complete_batch(
                 out.stop = "turn_end"
             elif (trackers[i].recent + piece).endswith(TURN_OPEN):
                 out.stop = "unexpected_turn"
+            elif loop_stop and has_repetition_loop(generated[i]):
+                out.stop = "loop"
             inputs.append([token] if out.stop == "limit" else [])
         if not any(inputs):
             break

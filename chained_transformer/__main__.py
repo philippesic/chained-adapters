@@ -46,8 +46,31 @@ def run(args: argparse.Namespace) -> None:
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2, default=str))
     initial = out / "initial.safetensors"
     save(model, initial)
+    step_log: list[dict[str, float]] = []
+
+    def handle_step(step: int, stats: dict[str, float]) -> None:
+        step_log.append(stats)
+        if args.save_every and step % args.save_every == 0:
+            ckpt = out / f"step-{step:04d}"
+            ckpt.mkdir(exist_ok=True)
+            (ckpt / "manifest.json").write_text(json.dumps(manifest, indent=2, default=str))
+            save(model, ckpt / "adapter.safetensors")
+
     history = fit(
-        model, tok, recipe, route, train, dev, args.epochs, args.lr, args.accumulate, args.seed
+        model,
+        tok,
+        recipe,
+        route,
+        train,
+        dev,
+        args.epochs,
+        args.lr,
+        args.accumulate,
+        args.seed,
+        warmup_ratio=args.warmup_ratio,
+        cosine=args.cosine,
+        max_tokens=args.max_tokens,
+        on_step=handle_step,
     )
     save(model, out / "adapter.safetensors")
     original = load_file(str(initial))
@@ -55,6 +78,7 @@ def run(args: argparse.Namespace) -> None:
         raise RuntimeError("adapter weights unchanged")
     initial.unlink()
     (out / "losses.json").write_text(json.dumps(history, indent=2))
+    (out / "steps.json").write_text(json.dumps(step_log, indent=2))
 
 
 def main() -> None:
@@ -71,15 +95,22 @@ def main() -> None:
     parser.add_argument("--rank", type=int, default=8)
     parser.add_argument("--epochs", type=int, default=1)
     parser.add_argument("--lr", type=float, default=0.0002)
+    parser.add_argument("--warmup-ratio", type=float, default=0.0)
+    parser.add_argument("--cosine", action="store_true")
+    parser.add_argument("--max-tokens", type=int)
+    parser.add_argument("--save-every", type=int)
     parser.add_argument("--replay", type=float, default=0.25)
     parser.add_argument("--kl", type=float, default=0.1)
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()
     if (
-        not all(math.isfinite(v) for v in (args.lr, args.kl, args.replay))
+        not all(math.isfinite(v) for v in (args.lr, args.kl, args.replay, args.warmup_ratio))
         or min(args.accumulate, args.epochs, args.lr, args.rank) <= 0
-        or min(args.kl, args.replay) < 0
+        or min(args.kl, args.replay, args.warmup_ratio) < 0
+        or args.warmup_ratio >= 1
         or (args.last_layers is not None and args.last_layers <= 0)
+        or (args.max_tokens is not None and args.max_tokens <= 0)
+        or (args.save_every is not None and args.save_every <= 0)
     ):
         parser.error(
             "positive batch, epochs, learning rate, rank and layers; nonnegative replay/KL"
