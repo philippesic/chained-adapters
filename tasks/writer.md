@@ -2,8 +2,9 @@
 
 ## Goal
 
-Find out whether helping newcomers and experts act on the same result requires
-switching adapters. See the [experiment and stopping rules](../docs/experiment.md).
+Test whether switching independently trained specialists within one response can
+reduce interference between competing skills. The first case is more natural prose
+with technical accuracy preserved. See the [experiment and stopping rules](../docs/experiment.md).
 
 ## Authorized
 
@@ -41,6 +42,11 @@ cost and sensitivity. Record a go, revision or stop decision before larger runs.
 - 2026-12-11 — The 5080 was offline in T3, timed out over Tailscale and had no
   LAN route. No jobs pending. Its checkout and editing material remain unverified.
   Philip owns the writing target and pilot decision.
+- 2026-12-12 — Philip clarified that the general question covers LoRAs and full
+  feed-forward networks. The Writer is the smallest case. [MoLoRA](https://proceedings.mlr.press/v306/shah26d.html)
+  already routes independently trained adapters per token. [Staged Decoding](https://arxiv.org/html/2602.24210v4)
+  switches after reasoning and reports math regressions. A useful additional control
+  would switch just once to test whether returning to base for technical spans helps.
 
 ## Next
 
