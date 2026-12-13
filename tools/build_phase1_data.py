@@ -329,7 +329,11 @@ def build_candidate_prompts(out_path: Path, seed: int = 77) -> list[dict[str, An
                 text = format_debug_fix_explain(desc, str(r["mutant"]), name)
             else:
                 text = format_multiblock(desc, str(r["stub"]), name)
-            if ngrams(text) & banned_ngrams or any(m in text for m in FORBIDDEN_MARKERS):
+            if (
+                ngrams(desc) & banned_ngrams
+                or ngrams(str(r["stub"])) & banned_ngrams
+                or any(m in text for m in FORBIDDEN_MARKERS)
+            ):
                 continue
             prompts.append(
                 {
