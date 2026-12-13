@@ -161,8 +161,14 @@ def evaluate_condition(
     mt_specs = build_conversations(mt_count)
     mt_summaries: dict[str, Any] = {}
     if mt_count > 0:
-        model, tok, route = load_model_for_multiturn(
-            base=base, adapter=None, route=None, device="cuda"
+        need_mt = any(
+            not (cond_dir / f"multiturn_{mode}.jsonl").exists()
+            for mode in ("persistent", "rerendered")
+        )
+        model, tok, route = (
+            load_model_for_multiturn(base=base, adapter=None, route=None, device="cuda")
+            if need_mt
+            else (None, None, None)
         )
         for mode in ("persistent", "rerendered"):
             mt_path = cond_dir / f"multiturn_{mode}.jsonl"
@@ -170,6 +176,7 @@ def evaluate_condition(
                 mt_recs = _read_jsonl(mt_path)
                 mt_summaries[mode] = save_multiturn(mt_recs, mt_path)
             else:
+                assert model is not None and tok is not None and route is not None
                 mt_recs = run_multiturn(
                     model,
                     tok,
@@ -182,7 +189,8 @@ def evaluate_condition(
                     mode=mode,
                 )
                 mt_summaries[mode] = save_multiturn(mt_recs, mt_path)
-        del model
+        if model is not None:
+            del model
 
     elapsed = time.monotonic() - t0
     summary: dict[str, Any] = {
