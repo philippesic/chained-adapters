@@ -575,6 +575,7 @@ def stage_full_eval(args: argparse.Namespace) -> None:
             batch_size=_bs_for(args.limit),
             seed=args.seed,
         )
+        print(f"full_step={name}:mixed_code", flush=True)
         he_limit = min(args.limit, 4096)
         he_rows = _predict_cached(
             he164,
@@ -584,6 +585,7 @@ def stage_full_eval(args: argparse.Namespace) -> None:
             batch_size=_bs_for(he_limit),
             seed=args.seed,
         )
+        print(f"full_step={name}:humanevalplus", flush=True)
         m_rows = _predict_cached(
             m125,
             cdir / "math500.jsonl",
@@ -592,6 +594,7 @@ def stage_full_eval(args: argparse.Namespace) -> None:
             batch_size=_bs_for(args.limit),
             seed=args.seed,
         )
+        print(f"full_step={name}:math500", flush=True)
         if_limit = min(args.limit, 3072)
         if_rows = _predict_cached(
             if32,
@@ -601,6 +604,7 @@ def stage_full_eval(args: argparse.Namespace) -> None:
             batch_size=_bs_for(if_limit),
             seed=args.seed,
         )
+        print(f"full_step={name}:ifeval", flush=True)
         p_limit = min(args.limit, 3072)
         p_rows = _predict_cached(
             p96,
@@ -610,6 +614,7 @@ def stage_full_eval(args: argparse.Namespace) -> None:
             batch_size=_bs_for(p_limit),
             seed=args.seed,
         )
+        print(f"full_step={name}:persona", flush=True)
 
         mt_summaries: dict[str, Any] = {}
         if args.mt_count > 0:
