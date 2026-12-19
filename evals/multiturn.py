@@ -279,7 +279,22 @@ def load_model_for_multiturn(
     adapter: Path | None,
     route: str | None,
     device: str,
+    thinker: Path | None = None,
+    writer: Path | None = None,
 ) -> tuple[ChainedModel, Any, Route]:
+    if thinker is not None or writer is not None:
+        if thinker is None or writer is None:
+            raise ValueError("pass thinker and writer together")
+        think_info = read_manifest(thinker)
+        writer_info = read_manifest(writer)
+        if think_info["model_snapshot"] != writer_info["model_snapshot"]:
+            raise ValueError("thinker and writer must share the same model snapshot")
+        model, tok = load_base(
+            str(think_info["model_snapshot"]), int(think_info["settings"]["seed"]), device
+        )
+        attach_run(model, thinker, "think")
+        attach_run(model, writer, "writer")
+        return model.eval(), tok, Route.COMPOSE
     if adapter is not None:
         info = read_manifest(adapter)
         cfg = info["settings"]

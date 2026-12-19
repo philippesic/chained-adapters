@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 import torch
@@ -94,6 +95,81 @@ class Session:
         if result.cache is not self.cache or self.cache.get_seq_length() != self.processed:
             raise RuntimeError("expected a single growing Qwen cache")
         return result.logits[0, -1]
+
+    def stream(
+        self,
+        prefix: str,
+        limit: int,
+        *,
+        temperature: float = 0.0,
+        top_p: float = 1.0,
+        top_k: int = 0,
+        seed: int = 0,
+        loop_stop: bool = False,
+    ) -> Iterator[tuple[str, Mode, str | None]]:
+        if limit < 1:
+            raise ValueError("token limit must be positive")
+        generator = (
+            torch.Generator(device=self.model.base.device).manual_seed(seed)
+            if temperature > 0
+            else None
+        )
+        slot_map = ROUTE_SLOTS[self.route]
+        logits = self.advance(encode(self.tokenizer, prefix))
+        self.stop = "limit"
+        generated: list[int] = []
+        emitted_len = 0
+        last_mode = Mode.THINK
+        last_slot: str | None = None
+        for _ in range(limit):
+            mode_before = self.tracker.mode
+            slot_before = slot_map.get(mode_before)
+            token = int(
+                sample_next(
+                    logits.unsqueeze(0),
+                    temperature=temperature,
+                    top_p=top_p,
+                    top_k=top_k,
+                    generator=generator,
+                ).item()
+            )
+            logits = self.advance([token])
+            generated.append(token)
+            last_mode = mode_before
+            last_slot = slot_before
+            piece = self.tokenizer.decode([token])
+            if not self.tracker.assistant:
+                full = self.tokenizer.decode(generated)
+                self.stop = "turn_end" if full.endswith(TURN_CLOSE) else "unexpected_turn"
+                clean = full.removesuffix(TURN_CLOSE)
+                if len(clean) > emitted_len:
+                    yield clean[emitted_len:], mode_before, slot_before
+                return
+            if piece == "<|endoftext|>":
+                full = self.tokenizer.decode(generated)
+                if len(full) > emitted_len:
+                    yield full[emitted_len:], mode_before, slot_before
+                self.stop = "end_of_text"
+                return
+            full = self.tokenizer.decode(generated)
+            safe_end = len(full)
+            if full.endswith("\ufffd"):
+                safe_end -= 1
+            for k in range(min(safe_end, len(TURN_CLOSE) - 1), 0, -1):
+                if TURN_CLOSE.startswith(full[safe_end - k : safe_end]):
+                    safe_end -= k
+                    break
+            if safe_end > emitted_len:
+                yield full[emitted_len:safe_end], mode_before, slot_before
+                emitted_len = safe_end
+            if loop_stop and has_repetition_loop(generated):
+                if len(full) > emitted_len:
+                    yield full[emitted_len:], mode_before, slot_before
+                self.stop = "loop"
+                return
+        final = self.tokenizer.decode(generated)
+        if len(final) > emitted_len:
+            yield final[emitted_len:], last_mode, last_slot
 
     def complete(
         self,

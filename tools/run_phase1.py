@@ -488,6 +488,7 @@ def stage_screen(args: argparse.Namespace) -> None:
         json.loads(summary_path.read_text(encoding="utf-8")) if summary_path.exists() else {}
     )
     for name in cond_names:
+        print(f"full_start={name}", flush=True)
         cond = _resolve_condition(name, args.persona, runs_dir, args.base)
         cdir = screen_dir / name
         t0 = time.monotonic()
@@ -549,7 +550,18 @@ def stage_full_eval(args: argparse.Namespace) -> None:
     summary: dict[str, Any] = (
         json.loads(summary_path.read_text(encoding="utf-8")) if summary_path.exists() else {}
     )
+
+    def _bs_for(limit_val: int) -> int:
+        if not args.auto_batch:
+            return int(args.batch_size)
+        if limit_val <= 3072:
+            return max(int(args.batch_size), 10)
+        if limit_val <= 4096:
+            return max(int(args.batch_size), 8)
+        return min(int(args.batch_size), 6)
+
     for name in cond_names:
+        print(f"full_start={name}", flush=True)
         cond = _resolve_condition(name, args.persona, runs_dir, args.base)
         cdir = full_dir / name
         cdir.mkdir(parents=True, exist_ok=True)
@@ -560,15 +572,16 @@ def stage_full_eval(args: argparse.Namespace) -> None:
             cdir / "mixed_code.jsonl",
             cond,
             limit=args.limit,
-            batch_size=args.batch_size,
+            batch_size=_bs_for(args.limit),
             seed=args.seed,
         )
+        he_limit = min(args.limit, 4096)
         he_rows = _predict_cached(
             he164,
             cdir / "humanevalplus.jsonl",
             cond,
-            limit=min(args.limit, 4096),
-            batch_size=args.batch_size,
+            limit=he_limit,
+            batch_size=_bs_for(he_limit),
             seed=args.seed,
         )
         m_rows = _predict_cached(
@@ -576,23 +589,25 @@ def stage_full_eval(args: argparse.Namespace) -> None:
             cdir / "math500.jsonl",
             cond,
             limit=args.limit,
-            batch_size=args.batch_size,
+            batch_size=_bs_for(args.limit),
             seed=args.seed,
         )
+        if_limit = min(args.limit, 3072)
         if_rows = _predict_cached(
             if32,
             cdir / "ifeval.jsonl",
             cond,
-            limit=min(args.limit, 3072),
-            batch_size=args.batch_size,
+            limit=if_limit,
+            batch_size=_bs_for(if_limit),
             seed=args.seed,
         )
+        p_limit = min(args.limit, 3072)
         p_rows = _predict_cached(
             p96,
             cdir / "persona.jsonl",
             cond,
-            limit=min(args.limit, 3072),
-            batch_size=args.batch_size,
+            limit=p_limit,
+            batch_size=_bs_for(p_limit),
             seed=args.seed,
         )
 
@@ -649,6 +664,11 @@ def stage_full_eval(args: argparse.Namespace) -> None:
         (cdir / "summary.json").write_text(json.dumps(res, indent=2), encoding="utf-8")
         summary[name] = res
         summary_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
+        print(
+            f"full_done={name} mc={res['mixed_code_160']['joint_pass']:.3f} "
+            f"he={res['humanevalplus']['pass']:.3f} math={res['math500_125']['pass']:.3f}",
+            flush=True,
+        )
     print(json.dumps(summary, indent=2))
 
 
@@ -669,6 +689,7 @@ def main() -> None:
     parser.add_argument("--only")
     parser.add_argument("--conditions")
     parser.add_argument("--include-last-layers", action="store_true")
+    parser.add_argument("--auto-batch", action="store_true")
     args = parser.parse_args()
 
     if args.stage == "sanity":
