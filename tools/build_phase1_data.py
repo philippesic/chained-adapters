@@ -15,8 +15,8 @@ from typing import Any
 from datasets import load_dataset
 from transformers import AutoTokenizer
 
-from chained_transformer.data import FORBIDDEN_MARKERS, Example, read_examples, sequence
-from chained_transformer.modes import THINK_CLOSE, Mode, protected_blocks
+from chained_adapters.data import FORBIDDEN_MARKERS, Example, read_examples, sequence
+from chained_adapters.modes import THINK_CLOSE, Mode, protected_blocks
 from evals import humanevalplus, ifeval, math500
 from evals.mixed_code import (
     format_debug_fix_explain,

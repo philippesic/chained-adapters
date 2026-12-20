@@ -10,9 +10,9 @@ from torch import Tensor
 from torch.nn import functional as F
 from torch.utils.checkpoint import checkpoint
 
-from chained_transformer.data import Example, Sequence, Tokenizer, sequence
-from chained_transformer.model import ChainedModel, Route
-from chained_transformer.modes import Mode
+from chained_adapters.data import Example, Sequence, Tokenizer, sequence
+from chained_adapters.model import ChainedModel, Route
+from chained_adapters.modes import Mode
 
 SUPERVISE_MODES: dict[str, frozenset[Mode]] = {
     "prose": frozenset({Mode.PROSE}),

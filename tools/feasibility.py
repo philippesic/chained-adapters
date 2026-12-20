@@ -8,10 +8,10 @@ from pathlib import Path
 
 import torch
 
-from chained_transformer.data import read_examples, sequence
-from chained_transformer.model import TARGETS, Route
-from chained_transformer.runtime import load, snapshot
-from chained_transformer.train import SUPERVISE_MODES, Recipe
+from chained_adapters.data import read_examples, sequence
+from chained_adapters.model import TARGETS, Route
+from chained_adapters.runtime import load, snapshot
+from chained_adapters.train import SUPERVISE_MODES, Recipe
 
 
 def main() -> None:

@@ -63,7 +63,7 @@ Every prediction JSONL records `active` tokens, adapter `calls`, `handoffs`, and
 | `always_think_3e4` | 339 | 321,629 / 18,849 / 14,331 | `adapter: 402,404` | Active on prompt + all generated modes |
 | `compose__think_3e4` | 376 | 302,980 / 27,294 / 15,020 | `think: 303,140`, `writer: 27,294` | `think` bit-identical to `think_3e4`; `writer` exact on `prose`; 0 in `technical` |
 
-The same exact bit-identity between `think_3e4` and `compose__think_3e4` holds across `math500_125` (`think: 340,383` tokens), `humanevalplus` (`think: 344,757` tokens), and `ifeval_32` (`think: 23,143` tokens). Live GPU streaming CLI verification (`python -m chained_transformer.demo`) also confirmed clean `[THINK · think]` -> `[PROSE · writer]` -> `[TECHNICAL · base]` -> `[PROSE · writer]` transitions (`handoffs=3`) vs immediate `<think>` slang and `<<<P0>>>` loop collapse on `prose_8e4 --compare`.
+The same exact bit-identity between `think_3e4` and `compose__think_3e4` holds across `math500_125` (`think: 340,383` tokens), `humanevalplus` (`think: 344,757` tokens), and `ifeval_32` (`think: 23,143` tokens). Live GPU streaming CLI verification (`python -m chained_adapters.demo`) also confirmed clean `[THINK · think]` -> `[PROSE · writer]` -> `[TECHNICAL · base]` -> `[PROSE · writer]` transitions (`handoffs=3`) vs immediate `<think>` slang and `<<<P0>>>` loop collapse on `prose_8e4 --compare`.
 
 ## Screening summaries (Phase 0, Phase 1 `n=32`, Phase 2 `n=32`)
 
@@ -105,4 +105,4 @@ The same exact bit-identity between `think_3e4` and `compose__think_3e4` holds a
 - **Reproduce end-to-end:**
   - Phase 1: `tools/build_phase1_data.py`, `tools/run_phase1.py`, `tools/judge_phase1.py`.
   - Phase 2: `tools/build_phase2_data.py`, `tools/run_phase2.py`.
-  - Plots & live demo: `uv run --locked python -m tools.make_alpha_plots`, `uv run --locked python -m chained_transformer.demo`.
+  - Plots & live demo: `uv run --locked python -m tools.make_alpha_plots`, `uv run --locked python -m chained_adapters.demo`.

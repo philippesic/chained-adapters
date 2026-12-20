@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from chained_transformer.modes import THINK_CLOSE
+from chained_adapters.modes import THINK_CLOSE
 from evals.math500 import run_guarded
 from evals.types import Loaded, Problem, Score
 

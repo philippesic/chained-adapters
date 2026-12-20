@@ -7,11 +7,11 @@ from typing import TextIO
 
 import torch
 
-from chained_transformer.data import Tokenizer, user_turn
-from chained_transformer.generate import Session
-from chained_transformer.model import ROUTE_SLOTS, ChainedModel, Route
-from chained_transformer.modes import TURN_CLOSE, TURN_OPEN, Mode
-from chained_transformer.runtime import (
+from chained_adapters.data import Tokenizer, user_turn
+from chained_adapters.generate import Session
+from chained_adapters.model import ROUTE_SLOTS, ChainedModel, Route
+from chained_adapters.modes import TURN_CLOSE, TURN_OPEN, Mode
+from chained_adapters.runtime import (
     attach_run,
     load_base,
     read_manifest,
@@ -225,7 +225,7 @@ def run_compare(
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
-        description="Interactive streaming demo for Chained Transformer specialist switching"
+        description="Interactive streaming demo for Chained Adapters specialist switching"
     )
     parser.add_argument("--base")
     parser.add_argument("--adapter")

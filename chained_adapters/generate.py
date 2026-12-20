@@ -7,9 +7,9 @@ import torch
 from torch import Tensor
 from transformers import DynamicCache
 
-from chained_transformer.data import Tokenizer, encode
-from chained_transformer.model import ROUTE_SLOTS, ChainedModel, Route
-from chained_transformer.modes import TURN_CLOSE, TURN_OPEN, Mode, ModeTracker
+from chained_adapters.data import Tokenizer, encode
+from chained_adapters.model import ROUTE_SLOTS, ChainedModel, Route
+from chained_adapters.modes import TURN_CLOSE, TURN_OPEN, Mode, ModeTracker
 
 
 def sample_next(

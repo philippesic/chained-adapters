@@ -154,7 +154,7 @@ def _train_one(
     cmd = [
         sys.executable,
         "-m",
-        "chained_transformer",
+        "chained_adapters",
         "--out",
         str(run_dir),
         "--data",

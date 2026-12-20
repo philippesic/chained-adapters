@@ -25,7 +25,7 @@ No CPU test qualifies GPU memory, throughput, or model quality.
 Validate any JSONL dataset without loading weights:
 
 ```sh
-uv run --locked python -m chained_transformer.data examples/demo.jsonl
+uv run --locked python -m chained_adapters.data examples/demo.jsonl
 ```
 
 Each line is a JSON object with `id`, `split` (`train`, `dev`, `audit`),
@@ -38,7 +38,7 @@ Every training run produces a self-contained directory with `manifest.json`,
 `adapter.safetensors`, and `losses.json`. Use `--help` for all flags.
 
 ```sh
-OMP_NUM_THREADS=2 uv run --locked python -m chained_transformer \
+OMP_NUM_THREADS=2 uv run --locked python -m chained_adapters \
   --route prose --targets qo+mlp --rank 8 --lr 0.0002 --out artifacts/demo-prose
 ```
 
@@ -82,7 +82,7 @@ Supported development splits are `math500`, `humanevalplus`, and `ifeval`;
 
 ## Machines and GPU feasibility
 
-The public remote is `git@github.com:philippesic/chained-transformer.git`.
+The public remote is `git@github.com:philippesic/chained-adapters.git`.
 Tailscale aliases are `pstack-5080` (primary target) and `pstack-2080`. Always
 check `nvidia-smi` and `pueue status` before GPU work; on the 2080 Ti queue only
 in `ct`, never ShaderLOD's `gpu`. Use jobwatch for jobs longer than a few minutes

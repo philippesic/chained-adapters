@@ -13,11 +13,11 @@ tags:
 - qwen3
 - specialist-switching
 - composable-adapters
-- chained-transformer
+- chained-adapters
 - kv-cache
 ---
 
-# Chained Transformer alpha adapters for Qwen3-4B (`v0.1.0-alpha`)
+# Chained Adapters alpha adapters for Qwen3-4B (`v0.1.0-alpha`)
 
 Independently trained rank-8 LoRA specialists for frozen **[Qwen/Qwen3-4B](https://huggingface.co/Qwen/Qwen3-4B)** that hot-swap mid-response inside a **single shared attention KV cache**, with zero joint training:
 
@@ -26,7 +26,7 @@ Independently trained rank-8 LoRA specialists for frozen **[Qwen/Qwen3-4B](https
 - **Zero-joint-training composition (`compose`):** loading `thinker/` and `writer-genz/` simultaneously into the two slots of one frozen `Qwen/Qwen3-4B` model achieves the highest Mixed-Code pass rate of all nine evaluated conditions (**81.2%**, +13.1 pts vs base), preserves **100%** of `thinker/`'s MATH500 (`80.8%`) and HumanEval+ (`76.2%`) gains, and holds **0.956** Gen Z voice across 4 persistent turns (`0.66 / 0.80 / 0.69 / 0.80`) with zero `<think>` leakage.
 - **`controls/`** — same-data static (`--route always`) LoRA controls (`writer-genz-static/` and `thinker-static/`) published alongside the routed specialists so every comparison can be rerun directly.
 
-> **Needs the Chained Transformer runtime.** These checkpoints are slot-routed LoRA adapters for [philippesic/chained-transformer](https://github.com/philippesic/chained-transformer), not static PEFT adapters for merging into all tokens. Merging `writer-genz/` into every token (`--route always`) causes immediate `<think>` slang leakage and collapses Mixed-Code accuracy from `78.8%` to `0.0%`. See [Use](#use).
+> **Needs the Chained Adapters runtime.** These checkpoints are slot-routed LoRA adapters for [philippesic/chained-adapters](https://github.com/philippesic/chained-adapters), not static PEFT adapters for merging into all tokens. Merging `writer-genz/` into every token (`--route always`) causes immediate `<think>` slang leakage and collapses Mixed-Code accuracy from `78.8%` to `0.0%`. See [Use](#use).
 
 ![Full Dev Evaluation: Writer, Thinker, and Zero-Joint-Training Composition](assets/alpha-full-eval.svg)
 
@@ -46,11 +46,11 @@ All four adapters share the same architecture: rank-8 LoRA across `q_proj`, `o_p
 
 ## Use
 
-Install [chained-transformer](https://github.com/philippesic/chained-transformer) (Linux x86-64, Python `3.11.15`, `uv`; GPU tested on NVIDIA RTX 5080 with PyTorch `2.14.0+cu130`):
+Install [chained-adapters](https://github.com/philippesic/chained-adapters) (Linux x86-64, Python `3.11.15`, `uv`; GPU tested on NVIDIA RTX 5080 with PyTorch `2.14.0+cu130`):
 
 ```sh
-git clone https://github.com/philippesic/chained-transformer
-cd chained-transformer
+git clone https://github.com/philippesic/chained-adapters
+cd chained-adapters
 uv sync --locked
 ```
 
@@ -58,12 +58,12 @@ Run live streaming inference directly from this Hugging Face repository (downloa
 
 ```sh
 # Interactive multi-turn Thinker + Writer composition inside one shared KV cache
-uv run --locked python -m chained_transformer.demo \
+uv run --locked python -m chained_adapters.demo \
   --thinker hf://philippesic/Qwen3-4B-Chained-Adapters/thinker \
   --writer hf://philippesic/Qwen3-4B-Chained-Adapters/writer-genz
 
 # Side-by-side: switched (prose) vs unswitched (always) on the exact same Writer weights
-uv run --locked python -m chained_transformer.demo \
+uv run --locked python -m chained_adapters.demo \
   --adapter hf://philippesic/Qwen3-4B-Chained-Adapters/writer-genz \
   --compare \
   --prompt "Explain binary search briefly, write binary_search(nums, target), and state its complexity."
@@ -132,7 +132,7 @@ Every evaluation output logs active slot tokens and adapter calls directly from 
 
 ## Reproducing
 
-All training scripts, dataset builders, evaluation harnesses, plot generators, and full statistical closeout are in [philippesic/chained-transformer](https://github.com/philippesic/chained-transformer) (`results/pareto-switching-alpha/result.md`, tagged `v0.1.0-alpha`).
+All training scripts, dataset builders, evaluation harnesses, plot generators, and full statistical closeout are in [philippesic/chained-adapters](https://github.com/philippesic/chained-adapters) (`results/pareto-switching-alpha/result.md`, tagged `v0.1.0-alpha`).
 
 ## Licence
 

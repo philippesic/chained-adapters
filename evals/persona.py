@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-from chained_transformer.modes import THINK_CLOSE, Mode, ModeTracker
+from chained_adapters.modes import THINK_CLOSE, Mode, ModeTracker
 
 PERSONA_PROMPTS: dict[str, str] = {
     "toddler": (

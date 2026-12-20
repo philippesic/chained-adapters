@@ -1,4 +1,4 @@
-# Data card: Chained Transformer alpha adapters for Qwen3-4B
+# Data card: Chained Adapters alpha adapters for Qwen3-4B
 
 Training data for the `v0.1.0-alpha` Thinker (`think_3e4`), Gen Z Writer (`prose_8e4`), and
 matched static controls (`always_think_3e4`, `always_8e4`) published in

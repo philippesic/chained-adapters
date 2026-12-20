@@ -5,10 +5,10 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from chained_transformer.data import user_turn
-from chained_transformer.generate import Session, complete_batch
-from chained_transformer.model import ChainedModel, Route
-from chained_transformer.runtime import attach_run, load_base, read_manifest, snapshot
+from chained_adapters.data import user_turn
+from chained_adapters.generate import Session, complete_batch
+from chained_adapters.model import ChainedModel, Route
+from chained_adapters.runtime import attach_run, load_base, read_manifest, snapshot
 from evals.persona import score_response_persona
 
 

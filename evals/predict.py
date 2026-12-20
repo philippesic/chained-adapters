@@ -7,10 +7,10 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from chained_transformer.data import user_turn
-from chained_transformer.generate import complete_batch
-from chained_transformer.model import Route
-from chained_transformer.runtime import attach_run, inference_id, load_base, read_manifest, snapshot
+from chained_adapters.data import user_turn
+from chained_adapters.generate import complete_batch
+from chained_adapters.model import Route
+from chained_adapters.runtime import attach_run, inference_id, load_base, read_manifest, snapshot
 from evals.run import BENCHMARKS, SPLITS
 from evals.types import Problem
 

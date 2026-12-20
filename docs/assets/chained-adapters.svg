@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-labelledby="title desc">
-  <title id="title">chained-transformer</title>
+  <title id="title">chained-adapters</title>
   <desc id="desc">Three soft spheres in violet, coral and amber linked in a rising chain on a deep indigo gradient tile.</desc>
   <defs>
     <linearGradient id="tile" x1="32" y1="0" x2="32" y2="64" gradientUnits="userSpaceOnUse">

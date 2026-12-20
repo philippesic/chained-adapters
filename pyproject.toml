@@ -1,5 +1,5 @@
 [project]
-name = "chained-transformer"
+name = "chained-adapters"
 version = "0.0.0"
 requires-python = "==3.11.15"
 dependencies = [
@@ -45,7 +45,7 @@ select = ["E", "F", "I", "B", "UP", "SIM"]
 
 [tool.mypy]
 python_version = "3.11"
-packages = ["chained_transformer", "evals", "tests", "tools"]
+packages = ["chained_adapters", "evals", "tests", "tools"]
 check_untyped_defs = true
 disallow_untyped_defs = true
 disallow_incomplete_defs = true

@@ -7,7 +7,7 @@ rebuilding the cache.
 
 ## Token modes and handoffs
 
-[ModeTracker](../chained_transformer/modes.py) is the single source of truth
+[ModeTracker](../chained_adapters/modes.py) is the single source of truth
 shared by training and decoding. Feeding each decoded token piece updates its
 state and returns the `Mode` used to predict the **next** token:
 
@@ -25,7 +25,7 @@ unclosed block resets cleanly at `<|im_end|>`.
 
 ## Routes and adapter slots
 
-[ChainedModel](../chained_transformer/model.py) wraps target projections
+[ChainedModel](../chained_adapters/model.py) wraps target projections
 (`mlp`, `qo+mlp`, or `all`, across all layers or only `--last-layers N`) with
 `SwitchedLinear`. Each wrapped projection holds a `ModuleDict` of zero-initialized
 LoRA adapters (`down` and `up`) keyed by slot name.
@@ -49,12 +49,12 @@ recomputation.
 
 ## Data and supervised training
 
-[Example](../chained_transformer/data.py) rows hold `id`, `split` (`train`,
+[Example](../chained_adapters/data.py) rows hold `id`, `split` (`train`,
 `dev`, `audit`), `source`, `prompt`, `thinking`, `answer`, and optional `system`.
 Validation rejects empty fields, injected chat markers, unclosed code or tool
 blocks, duplicate IDs, and prompts crossing splits.
 
-[Recipe](../chained_transformer/train.py) trains one adapter with SFT over the
+[Recipe](../chained_adapters/train.py) trains one adapter with SFT over the
 selected `--supervise` span (`prose`, `answer`, or `think`):
 
 - Primary loss is mean negative log likelihood over the supervised mode(s).
@@ -67,7 +67,7 @@ selected `--supervise` span (`prose`, `answer`, or `think`):
 
 ## Inference and evaluation
 
-- [Session](../chained_transformer/generate.py) handles incremental cached
+- [Session](../chained_adapters/generate.py) handles incremental cached
   decoding (including multi-turn continuity) and verifies cache identity and
   length after every step.
 - `complete_batch` runs left-padded batched decoding with greedy or seeded

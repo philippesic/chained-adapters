@@ -1,20 +1,20 @@
 <div align="center">
 
-<img src="docs/assets/chained-transformer.svg" width="88" alt="Chained Transformer logo">
+<img src="docs/assets/chained-adapters.svg" width="88" alt="Chained Adapters logo">
 
-# Chained Transformer
+# Chained Adapters
 
 **Hot-swap independently trained LoRA specialists mid-response inside one shared KV cache**
 
 [![Adapters](https://img.shields.io/badge/%F0%9F%A4%97%20Adapters-Qwen3--4B--Chained--Adapters-ffcc4d)](https://huggingface.co/philippesic/Qwen3-4B-Chained-Adapters)
-[![Release](https://img.shields.io/github/v/tag/philippesic/chained-transformer?label=release&color=65b78c)](https://github.com/philippesic/chained-transformer/tree/main)
+[![Release](https://img.shields.io/github/v/tag/philippesic/chained-adapters?label=release&color=65b78c)](https://github.com/philippesic/chained-adapters/tree/main)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 [Results](#results) · [How it works](#how-it-works) · [Live example](#live-routing-example) · [Quick start](#quick-start) · [Repository](#this-repository)
 
 </div>
 
-Chained Transformer routes every generated token of a frozen `Qwen/Qwen3-4B` model through lightweight, independently trained LoRA slots without rebuilding the attention KV cache. A **Thinker** (`think`, 57.8 MB) runs only inside `<think>...</think>`, a **Writer** (`prose`, 57.8 MB) runs only on visible prose outside fenced code and tool calls, and technical spans fall back to the frozen base model. On the `v0.1.0-alpha` dev suites, composing an independently trained concise Thinker and an extreme Gen Z Writer with **zero joint training** (**`compose`**) achieves the highest Mixed-Code pass rate across all nine conditions (**81.2%**, +13.1 pts vs base), preserves **100%** of the Thinker's **+7.2-point MATH500** (`80.8%`) and **+3.7-point HumanEval+** (`76.2%`) gains while cutting MATH500 thinking tokens by **21.5%**, and sustains **0.956** Gen Z voice across 4 persistent turns with zero `<think>` leakage.
+Chained Adapters routes every generated token of a frozen `Qwen/Qwen3-4B` model through lightweight, independently trained LoRA slots without rebuilding the attention KV cache. A **Thinker** (`think`, 57.8 MB) runs only inside `<think>...</think>`, a **Writer** (`prose`, 57.8 MB) runs only on visible prose outside fenced code and tool calls, and technical spans fall back to the frozen base model. On the `v0.1.0-alpha` dev suites, composing an independently trained concise Thinker and an extreme Gen Z Writer with **zero joint training** (**`compose`**) achieves the highest Mixed-Code pass rate across all nine conditions (**81.2%**, +13.1 pts vs base), preserves **100%** of the Thinker's **+7.2-point MATH500** (`80.8%`) and **+3.7-point HumanEval+** (`76.2%`) gains while cutting MATH500 thinking tokens by **21.5%**, and sustains **0.956** Gen Z voice across 4 persistent turns with zero `<think>` leakage.
 
 | Mixed-Code (`n=160`) | MATH500 (`n=125`) | Same weights, no switch | Thinker IFEval (`n=32`) | Adapter size |
 | :---: | :---: | :---: | :---: | :---: |
@@ -57,7 +57,7 @@ The [model card](https://huggingface.co/philippesic/Qwen3-4B-Chained-Adapters) a
 
 ## How it works
 
-A single frozen `Qwen/Qwen3-4B` trunk maintains one continuous attention KV cache across the full turn (and across multi-turn sessions). Both training and autoregressive decoding share [ModeTracker](chained_transformer/modes.py), a deterministic token-level state machine that assigns each token to one of four modes and routes the forward pass through the active LoRA slot in [ChainedModel](chained_transformer/model.py):
+A single frozen `Qwen/Qwen3-4B` trunk maintains one continuous attention KV cache across the full turn (and across multi-turn sessions). Both training and autoregressive decoding share [ModeTracker](chained_adapters/modes.py), a deterministic token-level state machine that assigns each token to one of four modes and routes the forward pass through the active LoRA slot in [ChainedModel](chained_adapters/model.py):
 
 | Mode | Trigger | `prose` route | `think` route | `compose` route | Adapter config |
 | --- | --- | --- | --- | --- | --- |
@@ -72,7 +72,7 @@ A single frozen `Qwen/Qwen3-4B` trunk maintains one continuous attention KV cach
 
 ## Live routing example
 
-Real RTX 5080 output from `python -m chained_transformer.demo` (`Qwen/Qwen3-4B`, `seed=0`) on: *"Explain binary search briefly, then write a Python function `binary_search(nums: list[int], target: int) -> int` and state its time complexity."*
+Real RTX 5080 output from `python -m chained_adapters.demo` (`Qwen/Qwen3-4B`, `seed=0`) on: *"Explain binary search briefly, then write a Python function `binary_search(nums: list[int], target: int) -> int` and state its time complexity."*
 
 **`compose` (`think_3e4` + `prose_8e4`, `handoffs=3`, `kv_cache=1229 tok`, `active=think=814, writer=301`):**
 ```text
@@ -120,8 +120,8 @@ You need Linux x86-64, Python `3.11.15`, and `uv` (GPU runs tested on RTX 5080 w
 1. Install dependencies and run the CPU test gate:
 
    ```sh
-   git clone https://github.com/philippesic/chained-transformer
-   cd chained-transformer
+   git clone https://github.com/philippesic/chained-adapters
+   cd chained-adapters
    uv sync --locked
    uv run --locked python -m tools.check
    ```
@@ -130,12 +130,12 @@ You need Linux x86-64, Python `3.11.15`, and `uv` (GPU runs tested on RTX 5080 w
 
    ```sh
    # Interactive multi-turn Thinker + Writer composition in one shared KV cache
-   uv run --locked python -m chained_transformer.demo \
+   uv run --locked python -m chained_adapters.demo \
      --thinker hf://philippesic/Qwen3-4B-Chained-Adapters/thinker \
      --writer hf://philippesic/Qwen3-4B-Chained-Adapters/writer-genz
 
    # Side-by-side: switched (prose) vs unswitched (always) on the exact same Writer weights
-   uv run --locked python -m chained_transformer.demo \
+   uv run --locked python -m chained_adapters.demo \
      --adapter hf://philippesic/Qwen3-4B-Chained-Adapters/writer-genz \
      --compare \
      --prompt "Explain binary search briefly, write binary_search(nums, target), and state its complexity."
@@ -144,9 +144,9 @@ You need Linux x86-64, Python `3.11.15`, and `uv` (GPU runs tested on RTX 5080 w
 3. Or run a 30-second CPU-only rehearsal on a miniature random Qwen3 (`examples/demo.jsonl`):
 
    ```sh
-   OMP_NUM_THREADS=2 uv run --locked python -m chained_transformer --route prose --out artifacts/demo-prose
-   OMP_NUM_THREADS=2 uv run --locked python -m chained_transformer --route think --out artifacts/demo-think
-   OMP_NUM_THREADS=2 uv run --locked python -m chained_transformer --route always --supervise prose --out artifacts/demo-plain
+   OMP_NUM_THREADS=2 uv run --locked python -m chained_adapters --route prose --out artifacts/demo-prose
+   OMP_NUM_THREADS=2 uv run --locked python -m chained_adapters --route think --out artifacts/demo-think
+   OMP_NUM_THREADS=2 uv run --locked python -m chained_adapters --route always --supervise prose --out artifacts/demo-plain
    ```
 
 ## This repository
@@ -168,7 +168,7 @@ Model weights, raw benchmark outputs, and intermediate datasets live under the g
 
 ## Compatibility
 
-Tested on Linux x86-64 with one NVIDIA RTX 5080 (16 GB VRAM), PyTorch `2.14.0+cu130`, and `Qwen/Qwen3-4B` (`1cfa9a72`). The published adapters target `Qwen/Qwen3-4B` only and require `chained_transformer` (which routes per-token adapter slots inside the forward pass); they are not standard PEFT adapters for static merging.
+Tested on Linux x86-64 with one NVIDIA RTX 5080 (16 GB VRAM), PyTorch `2.14.0+cu130`, and `Qwen/Qwen3-4B` (`1cfa9a72`). The published adapters target `Qwen/Qwen3-4B` only and require `chained_adapters` (which routes per-token adapter slots inside the forward pass); they are not standard PEFT adapters for static merging.
 
 ## Acknowledgements
 
@@ -178,11 +178,11 @@ Tested on Linux x86-64 with one NVIDIA RTX 5080 (16 GB VRAM), PyTorch `2.14.0+cu
 ## Citation
 
 ```text
-@software{pesic2026chainedtransformer,
+@software{pesic2026chainedadapters,
   author = {Pesic, Philip},
-  title  = {Chained Transformer: hot-swapping independently trained LoRA specialists inside one shared KV cache},
+  title  = {Chained Adapters: hot-swapping independently trained LoRA specialists inside one shared KV cache},
   year   = {2026},
-  url    = {https://github.com/philippesic/chained-transformer}
+  url    = {https://github.com/philippesic/chained-adapters}
 }
 ```
 

@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from chained_transformer.modes import THINK_CLOSE
+from chained_adapters.modes import THINK_CLOSE
 from evals.types import Loaded, Problem, Score
 
 IFEVAL_DATASET = "google/IFEval"
@@ -21,7 +21,7 @@ GOOGLE_FILES = {
     "instructions_registry.py": "ec92d72c264f6d906978613085db262356174300370a3fffe6fefd5969ce9cfc",
     "instructions_util.py": "a73797261eee5bf447e279d82a2b700b1bdd3cb1193412dbab1270a85832bc6b",
 }
-CACHE_ROOT = Path.home() / ".cache" / "chained-transformer" / "ifeval" / GOOGLE_COMMIT
+CACHE_ROOT = Path.home() / ".cache" / "chained-adapters" / "ifeval" / GOOGLE_COMMIT
 
 
 def google_registry(cache_root: Path = CACHE_ROOT) -> dict[str, Any]:

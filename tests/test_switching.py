@@ -7,12 +7,12 @@ from pathlib import Path
 import pytest
 import torch
 
-from chained_transformer.data import Example, encode, read_examples, sequence, user_turn
-from chained_transformer.generate import Session, complete_batch
-from chained_transformer.model import Route
-from chained_transformer.modes import Mode
-from chained_transformer.runtime import load, load_base, restore, save
-from chained_transformer.train import Recipe, scores
+from chained_adapters.data import Example, encode, read_examples, sequence, user_turn
+from chained_adapters.generate import Session, complete_batch
+from chained_adapters.model import Route
+from chained_adapters.modes import Mode
+from chained_adapters.runtime import load, load_base, restore, save
+from chained_adapters.train import Recipe, scores
 
 ROWS = read_examples(Path("examples/demo.jsonl"))
 ROW = ROWS[0]
@@ -241,7 +241,7 @@ def test_sampling_is_reproducible_by_seed() -> None:
 def test_selective_recipe_loss_matches_full_projection_gradients(
     route: Route, supervise: str, replay: float, kl: float
 ) -> None:
-    from chained_transformer.train import SUPERVISE_MODES
+    from chained_adapters.train import SUPERVISE_MODES
 
     model, tok = load("tiny", 4, "qo+mlp", 5, "cpu")
     with torch.no_grad():
@@ -279,7 +279,7 @@ def test_selective_recipe_loss_matches_full_projection_gradients(
 
 
 def test_repetition_loop_detector() -> None:
-    from chained_transformer.generate import has_repetition_loop
+    from chained_adapters.generate import has_repetition_loop
 
     assert not has_repetition_loop([1, 2, 3] * 20)
     assert has_repetition_loop([1, 2, 3, 4] * 32)
@@ -288,7 +288,7 @@ def test_repetition_loop_detector() -> None:
 
 
 def test_fit_max_tokens_and_schedule() -> None:
-    from chained_transformer.train import fit, schedule_scale
+    from chained_adapters.train import fit, schedule_scale
 
     assert schedule_scale(0, 10, 0.2, True) == pytest.approx(0.5)
     assert schedule_scale(1, 10, 0.2, True) == pytest.approx(1.0)

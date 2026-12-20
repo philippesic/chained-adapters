@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from chained_transformer.__main__ import main
+from chained_adapters.__main__ import main
 from evals import math500
 from evals.predict import predict
 from evals.run import grade

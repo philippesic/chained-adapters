@@ -3,8 +3,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from chained_transformer.model import Route
-from chained_transformer.runtime import load, save
+from chained_adapters.model import Route
+from chained_adapters.runtime import load, save
 from evals.multiturn import load_model_for_multiturn
 from tools.build_phase2_data import _split_think
 from tools.run_phase2 import _bs_for, _resolve_p2

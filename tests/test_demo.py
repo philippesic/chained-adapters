@@ -6,12 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from chained_transformer import runtime as ct_runtime
-from chained_transformer.data import user_turn
-from chained_transformer.demo import resolve_demo_model, run_compare, stream_turn
-from chained_transformer.generate import Session
-from chained_transformer.model import Route
-from chained_transformer.runtime import load, resolve_adapter, save
+from chained_adapters import runtime as ct_runtime
+from chained_adapters.data import user_turn
+from chained_adapters.demo import resolve_demo_model, run_compare, stream_turn
+from chained_adapters.generate import Session
+from chained_adapters.model import Route
+from chained_adapters.runtime import load, resolve_adapter, save
 
 
 def _write_tiny_run(run_dir: Path, route: str, seed: int) -> None:

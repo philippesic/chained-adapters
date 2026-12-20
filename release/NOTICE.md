@@ -1,4 +1,4 @@
-Chained Transformer — Qwen3-4B Alpha Adapters (v0.1.0-alpha)
+Chained Adapters — Qwen3-4B Alpha Adapters (v0.1.0-alpha)
 Copyright 2026 Philip Pesic. Licensed under the Apache License, Version 2.0.
 
 These LoRA adapters target Qwen/Qwen3-4B (https://huggingface.co/Qwen/Qwen3-4B), Apache-2.0,

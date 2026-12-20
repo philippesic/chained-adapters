@@ -15,7 +15,7 @@ from multiprocessing.process import BaseProcess
 from pathlib import Path
 from typing import Any, TypeVar
 
-from chained_transformer.modes import THINK_CLOSE
+from chained_adapters.modes import THINK_CLOSE
 from evals.types import Loaded, Problem, Score
 
 T = TypeVar("T")

@@ -10,8 +10,8 @@ from huggingface_hub import snapshot_download
 from safetensors.torch import load_file, save_file
 from transformers import AutoTokenizer, Qwen3Config, Qwen3ForCausalLM
 
-from chained_transformer.data import Tokenizer
-from chained_transformer.model import ChainedModel
+from chained_adapters.data import Tokenizer
+from chained_adapters.model import ChainedModel
 
 
 class Bytes:

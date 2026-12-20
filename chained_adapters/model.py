@@ -10,7 +10,7 @@ import torch
 from torch import Tensor, nn
 from transformers import Qwen3ForCausalLM
 
-from chained_transformer.modes import Mode
+from chained_adapters.modes import Mode
 
 
 class Route(StrEnum):

@@ -50,7 +50,7 @@ IFEval, plus a short multi-turn probe.
 1. **Clean data construction.** Generate verified Qwen3-4B answers with thinking
    enabled. Keep the original `<think>` trace and all fenced code / tool blocks
    verbatim. Rewrite only the visible prose into the target persona (starting
-   with ~500–1,000 examples). Validate every row with `chained_transformer.data`
+   with ~500–1,000 examples). Validate every row with `chained_adapters.data`
    and check [data licences](data-licences.md) and benchmark overlap.
 2. **Strength sweep.** Train `plain` (`always`), `single-switch` (`answer`), and
    `multi-switch` (`prose`) across 3–4 learning rates from gentle to aggressive

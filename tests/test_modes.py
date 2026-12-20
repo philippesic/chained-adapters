@@ -4,7 +4,7 @@ import random
 
 import pytest
 
-from chained_transformer.modes import (
+from chained_adapters.modes import (
     ASSISTANT,
     THINK_CLOSE,
     TURN_CLOSE,

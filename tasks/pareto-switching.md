@@ -110,7 +110,7 @@ Record a go, revision or stop decision after each phase before scaling.
     `0.956` mixed-code Gen Z voice (`0.66/0.80/0.69/0.80` across 4 persistent
     turns) with zero `<think>` leakage.
   - Runtime slot witnesses verified across all 9 conditions and live GPU streaming
-    CLI demo verified (`chained_transformer.demo` with `--thinker`/`--writer` and
+    CLI demo verified (`chained_adapters.demo` with `--thinker`/`--writer` and
     `--adapter ... --compare`).
   - Formal closeout recorded in [results/pareto-switching-alpha/result.md](../results/pareto-switching-alpha/result.md)
     with standalone SVG plots in `docs/assets/`. All `final` benchmark splits
