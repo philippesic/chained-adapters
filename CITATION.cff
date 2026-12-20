@@ -1,6 +1,6 @@
 cff-version: 1.2.0
-message: If you use Chained Adapters, please cite it as below.
-title: "Chained Adapters: hot-swapping independently trained LoRA specialists inside one shared KV cache"
+message: Please cite Chained Adapters if you use the software or adapters.
+title: "Chained Adapters: Switching LoRA specialists mid-response on Qwen3-4B"
 type: software
 authors:
   - family-names: Pesic

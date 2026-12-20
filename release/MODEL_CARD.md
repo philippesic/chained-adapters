@@ -17,36 +17,21 @@ tags:
 - kv-cache
 ---
 
-# Chained Adapters alpha adapters for Qwen3-4B (`v0.1.0-alpha`)
+# Chained Adapters for Qwen3-4B
 
-Independently trained rank-8 LoRA specialists for frozen **[Qwen/Qwen3-4B](https://huggingface.co/Qwen/Qwen3-4B)** that hot-swap mid-response inside a **single shared attention KV cache**, with zero joint training:
+These 57.8 MB LoRA adapters switch during a single response from [Qwen/Qwen3-4B](https://huggingface.co/Qwen/Qwen3-4B). Both use the same KV cache, so you can pair a concise Thinker with a Gen Z Writer without training them together.
 
-- **`thinker/`** (`think_3e4`, 57.8 MB) — active only inside `<think>...</think>`, trained on 305 execution-verified best-of-3 shortest math and Python reasoning traces. Cuts MATH500 thinking length by **21.5%** (`3,470 → 2,723` tokens, cap hits `33 → 24`), raises MATH500 by **+7.2 points** (`73.6% → 80.8%`), raises HumanEval+ by **+3.7 points** (`72.6% → 76.2%`), and raises IFEval from `81.2%` to **`87.5%`** (zero alignment tax).
-- **`writer-genz/`** (`prose_8e4`, 57.8 MB) — active only on visible prose outside `<think>...</think>`, fenced code blocks, and `<tool_call>` spans, trained on 768 placeholder-protected Gen Z prose rewrites. Sustains **0.951** Gen Z prose adherence with zero `<think>` leakage and **78.8%** Mixed-Code accuracy; disabling switching on the exact same weights (`--route always`) collapses Mixed-Code to **0.0%**.
-- **Zero-joint-training composition (`compose`):** loading `thinker/` and `writer-genz/` simultaneously into the two slots of one frozen `Qwen/Qwen3-4B` model achieves the highest Mixed-Code pass rate of all nine evaluated conditions (**81.2%**, +13.1 pts vs base), preserves **100%** of `thinker/`'s MATH500 (`80.8%`) and HumanEval+ (`76.2%`) gains, and holds **0.956** Gen Z voice across 4 persistent turns (`0.66 / 0.80 / 0.69 / 0.80`) with zero `<think>` leakage.
-- **`controls/`** — same-data static (`--route always`) LoRA controls (`writer-genz-static/` and `thinker-static/`) published alongside the routed specialists so every comparison can be rerun directly.
+| Choose | What runs |
+| --- | --- |
+| `thinker/` alone | The Thinker handles `<think>...</think>`. The base model writes the answer. |
+| `writer-genz/` alone | The base model reasons. The Writer adds lowercase slang to visible prose. |
+| Both (`compose`) | The Thinker reasons and the Writer explains. The base model handles fenced code and tool calls. |
 
-> **Needs the Chained Adapters runtime.** These checkpoints are slot-routed LoRA adapters for [philippesic/chained-adapters](https://github.com/philippesic/chained-adapters), not static PEFT adapters for merging into all tokens. Merging `writer-genz/` into every token (`--route always`) causes immediate `<think>` slang leakage and collapses Mixed-Code accuracy from `78.8%` to `0.0%`. See [Use](#use).
-
-![Full Dev Evaluation: Writer, Thinker, and Zero-Joint-Training Composition](assets/alpha-full-eval.svg)
-
-## Files
-
-All four adapters share the same architecture: rank-8 LoRA across `q_proj`, `o_proj`, `gate_proj`, `up_proj`, and `down_proj` in all 36 `Qwen/Qwen3-4B` layers (`180` adapter pairs, `57.8 MB` each, bf16 safetensors). Full checksums are in [`SHA256SUMS`](SHA256SUMS).
-
-| Folder | Run ID | Route / Slot | Size | `adapter.safetensors` SHA-256 |
-| --- | --- | --- | ---: | --- |
-| `thinker/` | `think_3e4` | `think` (`<think>` only) | 57.8 MB | `cae3b2bdf3a16e9fbbef617d449034809cb47eee1e8f11316014063bdad29cb1` |
-| `writer-genz/` | `prose_8e4` | `prose` (visible prose only) | 57.8 MB | `dafeb97ac1056244fffb4748ffac6b845eb3085794c814a73fcae86cefb1461b` |
-| `controls/writer-genz-static/` | `always_8e4` | `always` (static + replay/KL control) | 57.8 MB | `04e4c8e20e0664894926d05c1f457fdada0a5430099f8abd5acee2d6091fcac7` |
-| `controls/thinker-static/` | `always_think_3e4` | `always` (static Thinker control) | 57.8 MB | `6ddf1558b70a8e7fff1c408a8fcc517211bc98831e9034c2c8f52f55761f450c` |
-
-- **Base model:** `Qwen/Qwen3-4B` (Apache-2.0), pinned to snapshot `1cfa9a7208912126459214e8b04321603b3df60c`.
-- **Training data:** compact, licence-audited, on-policy datasets (`768` train rows for `writer-genz/`, `305` train rows for `thinker/`). Full source counts, decontamination checks, and exclusions are in [`DATA_CARD.md`](DATA_CARD.md).
+**For strict formatting, start with the Thinker alone.** On 32 IFEval dev prompts it scored 87.5%, up from 81.2% for base. The Writer scored 59.4% alone and 50.0% in composition.
 
 ## Use
 
-Install [chained-adapters](https://github.com/philippesic/chained-adapters) (Linux x86-64, Python `3.11.15`, `uv`; GPU tested on NVIDIA RTX 5080 with PyTorch `2.14.0+cu130`):
+Use the [Chained Adapters runtime](https://github.com/philippesic/chained-adapters) on Linux x86-64 with Python `3.11.15` and `uv`. We tested on an NVIDIA RTX 5080 with PyTorch `2.14.0+cu130`.
 
 ```sh
 git clone https://github.com/philippesic/chained-adapters
@@ -54,9 +39,13 @@ cd chained-adapters
 uv sync --locked
 ```
 
-Run live streaming inference directly from this Hugging Face repository (downloads `Qwen/Qwen3-4B` at the pinned revision and the requested 57.8 MB adapter folders automatically):
+The demo downloads the pinned base model and requested adapters on first use. Run one command at a time. Type `/stats` for session counts or `/quit` to exit.
 
 ```sh
+# Thinker only
+uv run --locked python -m chained_adapters.demo \
+  --adapter hf://philippesic/Qwen3-4B-Chained-Adapters/thinker
+
 # Interactive multi-turn Thinker + Writer composition inside one shared KV cache
 uv run --locked python -m chained_adapters.demo \
   --thinker hf://philippesic/Qwen3-4B-Chained-Adapters/thinker \
@@ -69,71 +58,56 @@ uv run --locked python -m chained_adapters.demo \
   --prompt "Explain binary search briefly, write binary_search(nums, target), and state its complexity."
 ```
 
-## Benchmarks
+For the Writer alone, omit `--compare` from the last command. The demo reads the default route from the adapter manifest.
 
-Evaluated on `Qwen/Qwen3-4B` (`1cfa9a72`, RTX 5080, bf16, `seed=0`, `temperature=0.6`, `top_p=0.95`, `top_k=20`) across dev splits; all `final` benchmark splits remain untouched.
+**Do not merge these specialists into the base model with PEFT.** Applying `writer-genz/` to every token (`--route always`) trapped the model in `<think>` and dropped Mixed-Code from 78.8% to 0.0%. For an always-on Writer, use the separately trained `controls/writer-genz-static/`.
 
-### Full dev suites
+## Dev results
 
-| Condition | Mixed-Code (`n=160`) | MC Voice | `<think>` Leak | HumanEval+ (`n=164`) | MATH500 (`n=125`) | MATH Think (Caps) | IFEval (`n=32`) | Persona (`n=96`) | 4-Turn Persist Voice |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| `base` | 68.1% | 0.086 | 0.116 | 72.6% | 73.6% | 3,470 (33) | 81.2% | 0.058 | 0.00 / 0.07 / 0.12 / 0.08 |
-| `prompted` (Gen Z) | 65.6% | 0.259 | 0.151 | 75.6% | 83.2% | 2,219 (19) | 62.5% | 0.727 | 0.73 / 0.45 / 0.34 / 0.18 |
-| `writer-genz/` (`prose_8e4`) | 78.8% | 0.951 | 0.114 | 69.5% | 71.2% | 3,524 (35) | 59.4% | 0.470 | 0.61 / 0.71 / 0.64 / 0.65 |
-| `answer_8e4` (Single-switch) | 78.8% | 0.953 | 0.114 | 70.1% | 71.2% | 3,524 (35) | 59.4% | 0.469 | 0.67 / 0.86 / 0.71 / 0.44 |
-| `controls/writer-genz-static/` | 77.5% | 0.950 | 0.109 | 78.0% | 72.8% | 3,493 (34) | 68.8% | 0.418 | 0.57 / 0.71 / 0.70 / 0.80 |
-| `writer-genz/` as `always` | **0.0%** | 0.000 | **0.917** | **13.4%** | **25.6%** | 3,240 (36) | **12.5%** | 0.406 | 0.56 / 0.00 / 0.00 / 0.00 |
-| `thinker/` (`think_3e4`) | 63.7% | 0.083 | 0.117 | 76.2% | 80.8% | 2,723 (24) | **87.5%** | 0.062 | 0.00 / 0.04 / 0.11 / 0.00 |
-| `controls/thinker-static/` | 69.4% | 0.079 | 0.117 | **78.7%** | 79.2% | 2,855 (26) | 81.2% | 0.073 | 0.00 / 0.04 / 0.12 / 0.04 |
-| **`compose`** (`thinker/` + `writer-genz/`) | **81.2%** | **0.956** | **0.117** | 76.2% | **80.8%** | **2,723 (24)** | 50.0% | 0.435 | **0.66 / 0.80 / 0.69 / 0.80** |
+We tested `v0.1.0-alpha` on frozen `Qwen/Qwen3-4B` only, with one seed (`0`) and one fully evaluated persona (Gen Z). All `final` benchmark splits remain untouched. Column headings include sample sizes.
 
-### Paired 95% bootstrap confidence intervals (`n_boot=5000`, `seed=123`)
+| Setup | Mixed-Code (160) | HumanEval+ (164) | MATH500 (125) | IFEval (32) |
+| --- | ---: | ---: | ---: | ---: |
+| Base | 68.1% | 72.6% | 73.6% | 81.2% |
+| Thinker | 63.7% | 76.2% | 80.8% | 87.5% |
+| Writer | 78.8% | 69.5% | 71.2% | 59.4% |
+| **Both** | 81.2% | 76.2% | 80.8% | 50.0% |
+| Static Writer | 77.5% | 78.0% | 72.8% | 68.8% |
+| Static Thinker | 69.4% | 78.7% | 79.2% | 81.2% |
 
-| Comparison (`A - B`) | Mixed-Code (`n=160`) | HumanEval+ (`n=164`) | MATH500 (`n=125`) | IFEval (`n=32`) | MC Adherence (`n=160`) |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| `compose - base` | **+13.1** `[+6.3, +20.0]` | +3.7 `[-1.2, +8.5]` | **+7.2** `[+3.2, +12.0]` | −31.2 `[-50.0, -12.5]` | **+0.817** `[+0.776, +0.853]` |
-| `compose - writer-genz` | +2.5 `[-2.5, +7.5]` | **+6.7** `[+1.2, +12.2]` | **+9.6** `[+4.0, +15.2]` | −9.4 `[-21.9, +3.1]` | +0.010 `[-0.024, +0.044]` |
-| `compose - writer-genz-static` | +3.8 `[-0.6, +8.8]` | −1.8 `[-7.3, +3.7]` | **+8.0** `[+3.2, +13.6]` | −18.8 `[-34.4, -3.1]` | +0.041 `[-0.006, +0.089]` |
-| `compose - thinker` | **+17.5** `[+11.9, +23.8]` | **0.0** `[0.0, 0.0]` | **0.0** `[0.0, 0.0]` | −37.5 `[-56.2, -21.9]` | **+0.819** `[+0.780, +0.853]` |
-| `writer-genz - writer-genz(always)` | **+78.8** `[+72.5, +85.0]` | **+56.1** `[+48.2, +64.0]` | **+45.6** `[+36.0, +55.2]` | **+46.9** `[+31.2, +65.6]` | **+0.886** `[+0.846, +0.921]` |
-| `writer-genz - writer-genz-static` | +1.2 `[-3.8, +6.2]` | −8.5 `[-14.6, -2.4]` | −1.6 `[-7.2, +4.0]` | −9.4 `[-25.0, +6.2]` | +0.031 `[-0.008, +0.071]` |
-| `thinker - base` | −4.4 `[-11.9, +2.5]` | +3.7 `[-1.2, +8.5]` | **+7.2** `[+3.2, +12.0]` | +6.2 `[-6.2, +18.8]` | −0.001 `[-0.019, +0.018]` |
+- **Thinker + Writer** scored highest on Mixed-Code across nine setups, matching the Thinker on MATH500 and HumanEval+. The combined model used 21.5% fewer thinking tokens on MATH500 than base (2,723 vs 3,470 on average).
+- The combined model scored **0.956 for Gen Z style** on finished Mixed-Code answers. The separate four-turn test scored 0.66, 0.80, 0.69 and 0.80 across eight conversations. The reasoning leakage score was 0.117 vs 0.116 for base. The blinded judge covered Phase 1 only.
+- **Static Writer** (`always_8e4`) trained with replay and KL regularization. It was competitive on Mixed-Code and beat the routed Writer on HumanEval+, but its always-on route cannot accommodate an independent Thinker.
+- **Repeated switching** (`prose_8e4`) and a single switch after thinking (`answer_8e4`) effectively tied on clean single-turn dev suites. Repeated switching keeps the Writer off during fenced code and tool calls.
 
-### Blinded LLM judge (`Qwen3-14B-Q4_K_M`, Phase 1, `n=64`/condition, 1–5 scale)
+See the [full report](https://github.com/philippesic/chained-adapters/blob/main/results/pareto-switching-alpha/result.md) for paired confidence intervals, judge scores, runtime counts and reproduction steps.
 
-Calibration controls passed (`clean = 5/1/5`, `leaked = 5/3/5`, `wrong = 2/1/5`; lower leakage is better):
-
-| Condition | Adherence | Leakage | Faithfulness | Mixed-Code (Adh / Leak / Faith) | Persona (Adh / Leak / Faith) |
-| --- | ---: | ---: | ---: | --- | --- |
-| `base` | 2.75 | 1.00 | 4.64 | 3.25 / 1.00 / 4.75 | 2.25 / 1.00 / 4.53 |
-| `prompted` | 3.69 | 1.12 | 4.52 | 2.97 / 1.06 / 4.50 | 4.41 / 1.19 / 4.53 |
-| `writer-genz/` (`prose_8e4`) | 4.17 | 1.25 | 4.58 | 4.31 / 1.50 / 4.62 | 4.03 / 1.00 / 4.53 |
-| `answer_8e4` | 4.17 | 1.23 | 4.56 | 4.50 / 1.47 / 4.62 | 3.84 / 1.00 / 4.50 |
-| `controls/writer-genz-static/` | 4.25 | 1.16 | 4.56 | 4.47 / 1.31 / 4.62 | 4.03 / 1.00 / 4.50 |
-| `writer-genz/` as `always` | 2.91 | 2.94 | 3.33 | 2.38 / 4.56 / 2.84 | 3.44 / 1.31 / 3.81 |
+![Full Dev Evaluation: Writer, Thinker, and Zero-Joint-Training Composition](assets/alpha-full-eval.svg)
 
 ![Phase 1 Pareto Screen (Qwen3-4B, Gen Z Writer)](assets/phase1-pareto-screen.svg)
 
-## Runtime slot verification
+## Files and verification
 
-Every evaluation output logs active slot tokens and adapter calls directly from the runtime. On `mixed_code_160`:
+All four checkpoints use the Apache-2.0 base model at revision `1cfa9a7208912126459214e8b04321603b3df60c`. Each contains 180 rank-8 LoRA pairs in bf16, covering `q_proj`, `o_proj`, `gate_proj`, `up_proj` and `down_proj` in all 36 layers.
 
-- `base` and `prompted`: `0` adapter calls.
-- `writer-genz/`: `27,239` active tokens matching all `27,239` `prose` tokens; `0` active tokens in `think` (`342,513`) or `technical` (`15,477`).
-- `thinker/`: `303,140` active tokens in `think` only; `0` active tokens in `prose` or `technical`.
-- `compose` (`thinker/` + `writer-genz/`): `think` executes the exact same `303,140` tokens bit-identically to `thinker/`, `writer` fires on all `27,294` `prose` tokens, and all `15,020` `technical` code tokens run on the frozen base (`0` adapter calls).
+| Folder | Training run | Default route |
+| --- | --- | --- |
+| `thinker/` | `think_3e4` | `think` |
+| `writer-genz/` | `prose_8e4` | `prose` |
+| `controls/writer-genz-static/` | `always_8e4` | `always` |
+| `controls/thinker-static/` | `always_think_3e4` | `always` |
 
-## Limitations
+For a full download, run `sha256sum -c SHA256SUMS` from the snapshot root. For individual files, compare against these hashes or the [full manifest](SHA256SUMS).
 
-- **Single-adapter regularized static control is strong:** With clean placeholder-protected data plus `--replay 0.25 --kl 0.1`, `controls/writer-genz-static/` (`always_8e4`) matches `writer-genz/` on Mixed-Code (`77.5%` vs `78.8%`) and scores higher on HumanEval+ (`78.0%` vs `69.5%`, via shorter thinking). Its drawback is coupling: unlike `writer-genz/`, it cannot compose with an independently trained Thinker, trailing `compose` by `−8.0` pts on MATH500 and `−3.8` pts on Mixed-Code.
-- **Multi-switch vs single-switch tie on clean data:** `prose_8e4` and `answer_8e4` tied across single-turn dev suites because clean data kept slang out of code comments; multi-switch retains the structural zero-adapter guarantee on `technical` spans and avoided `answer_8e4`'s Turn-4 persistent voice dip (`0.65` vs `0.44`, `n=8`).
-- **Extreme persona vs formal IFEval:** `thinker/` alone improves IFEval (`87.5%` vs `81.2%` base), whereas adding `writer-genz/` drops IFEval (`59.4%` alone, `50.0%` composed) due to conflict between aggressive lowercase slang and formal formatting constraints.
-- **Scope:** Single seed (`seed=0`), single base model (`Qwen/Qwen3-4B`), one full-eval persona (`Gen Z`), blinded judge ran on Phase 1 conditions only, and all `final` benchmark splits remain untouched.
+| Folder | SHA-256 of `adapter.safetensors` |
+| --- | --- |
+| `thinker/` | `cae3b2bdf3a16e9fbbef617d449034809cb47eee1e8f11316014063bdad29cb1` |
+| `writer-genz/` | `dafeb97ac1056244fffb4748ffac6b845eb3085794c814a73fcae86cefb1461b` |
+| `controls/writer-genz-static/` | `04e4c8e20e0664894926d05c1f457fdada0a5430099f8abd5acee2d6091fcac7` |
+| `controls/thinker-static/` | `6ddf1558b70a8e7fff1c408a8fcc517211bc98831e9034c2c8f52f55761f450c` |
 
-## Reproducing
+## Training and licence
 
-All training scripts, dataset builders, evaluation harnesses, plot generators, and full statistical closeout are in [philippesic/chained-adapters](https://github.com/philippesic/chained-adapters) (`results/pareto-switching-alpha/result.md`, tagged `v0.1.0-alpha`).
+The Thinker trained on 305 verified math and Python traces. The Writer trained on 768 prose rewrites with technical content protected by placeholders. See the [data card](DATA_CARD.md) for sources and exclusions.
 
-## Licence
-
-Apache-2.0. Full dataset attributions and licences are in [`DATA_CARD.md`](DATA_CARD.md) and [`NOTICE`](NOTICE).
+The adapters use [Apache-2.0](LICENSE). See [NOTICE](NOTICE) for attribution.
