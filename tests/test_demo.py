@@ -4,11 +4,14 @@ import io
 import json
 from pathlib import Path
 
+import pytest
+
+from chained_transformer import runtime as ct_runtime
 from chained_transformer.data import user_turn
 from chained_transformer.demo import resolve_demo_model, run_compare, stream_turn
 from chained_transformer.generate import Session
 from chained_transformer.model import Route
-from chained_transformer.runtime import load, save
+from chained_transformer.runtime import load, resolve_adapter, save
 
 
 def _write_tiny_run(run_dir: Path, route: str, seed: int) -> None:
@@ -106,3 +109,28 @@ def test_demo_compose_and_compare(tmp_path: Path) -> None:
     assert [r["route"] for r in res] == ["prose", "always"]
     assert "=== Route: prose" in cmp_buf.getvalue()
     assert "=== Route: always" in cmp_buf.getvalue()
+
+
+def test_resolve_adapter_hf_uri(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_repo = tmp_path / "hf_repo"
+    _write_tiny_run(fake_repo / "thinker", "think", 1)
+    seen: dict[str, object] = {}
+
+    def fake_download(
+        repo_id: str, *, allow_patterns: list[str], local_files_only: bool = False
+    ) -> str:
+        seen["repo_id"] = repo_id
+        seen["allow_patterns"] = allow_patterns
+        seen["local_files_only"] = local_files_only
+        return str(fake_repo)
+
+    monkeypatch.setattr(ct_runtime, "snapshot_download", fake_download)
+    resolved = resolve_adapter("hf://philippesic/Qwen3-4B-Chained-Adapters/thinker")
+    assert resolved == fake_repo / "thinker"
+    assert seen == {
+        "repo_id": "philippesic/Qwen3-4B-Chained-Adapters",
+        "allow_patterns": ["thinker/*"],
+        "local_files_only": False,
+    }
+    with pytest.raises(ValueError):
+        resolve_adapter("hf://only-one-part")

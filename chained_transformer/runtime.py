@@ -22,13 +22,37 @@ class Bytes:
         return bytes(ids).decode(errors="replace")
 
 
-def snapshot(base: str) -> str:
+def snapshot(base: str, *, revision: str | None = None, local_files_only: bool = True) -> str:
     if base == "tiny" or Path(base).is_dir():
         return base
-    return snapshot_download(base, local_files_only=True)
+    return snapshot_download(base, revision=revision, local_files_only=local_files_only)
 
 
-def load_base(base: str, seed: int, device: str) -> tuple[ChainedModel, Tokenizer]:
+def resolve_adapter(spec: str | Path, *, local_files_only: bool = False) -> Path:
+    text = str(spec)
+    if not text.startswith("hf://"):
+        return Path(spec)
+    parts = [p for p in text[5:].strip("/").split("/") if p]
+    if len(parts) < 2:
+        raise ValueError(f"invalid hf:// adapter reference: {text}")
+    repo_id = f"{parts[0]}/{parts[1]}"
+    subpath = "/".join(parts[2:])
+    allow = [f"{subpath}/*"] if subpath else ["adapter.safetensors", "manifest.json"]
+    root = Path(snapshot_download(repo_id, allow_patterns=allow, local_files_only=local_files_only))
+    target = root / subpath if subpath else root
+    if not (target / "manifest.json").is_file():
+        raise FileNotFoundError(f"missing manifest.json under {text}")
+    return target
+
+
+def load_base(
+    base: str,
+    seed: int,
+    device: str,
+    *,
+    revision: str | None = None,
+    local_files_only: bool = True,
+) -> tuple[ChainedModel, Tokenizer]:
     torch.manual_seed(seed)
     tokenizer: Tokenizer
     if base == "tiny":
@@ -46,9 +70,12 @@ def load_base(base: str, seed: int, device: str) -> tuple[ChainedModel, Tokenize
             )
         )
     else:
-        tokenizer = cast(Tokenizer, AutoTokenizer.from_pretrained(base, local_files_only=True))
+        resolved = snapshot(base, revision=revision, local_files_only=local_files_only)
+        tokenizer = cast(Tokenizer, AutoTokenizer.from_pretrained(resolved, local_files_only=True))
         model = Qwen3ForCausalLM.from_pretrained(
-            base, local_files_only=True, dtype=torch.bfloat16 if device == "cuda" else torch.float32
+            resolved,
+            local_files_only=True,
+            dtype=torch.bfloat16 if device == "cuda" else torch.float32,
         )
     torch.nn.Module.to(model, torch.device(device))
     return ChainedModel(model).eval(), tokenizer

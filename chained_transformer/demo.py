@@ -11,7 +11,13 @@ from chained_transformer.data import Tokenizer, user_turn
 from chained_transformer.generate import Session
 from chained_transformer.model import ROUTE_SLOTS, ChainedModel, Route
 from chained_transformer.modes import TURN_CLOSE, TURN_OPEN, Mode
-from chained_transformer.runtime import attach_run, load_base, read_manifest, snapshot
+from chained_transformer.runtime import (
+    attach_run,
+    load_base,
+    read_manifest,
+    resolve_adapter,
+    snapshot,
+)
 
 ANSI_RESET = "\033[0m"
 ANSI_BOLD = "\033[1m"
@@ -24,12 +30,19 @@ MODE_COLORS: dict[Mode, str] = {
 }
 
 
+def _snapshot_key(info: dict[str, object]) -> str:
+    rev = info.get("model_revision")
+    if isinstance(rev, str) and rev:
+        return rev
+    return str(info["model_snapshot"])
+
+
 def resolve_demo_model(
     *,
     base: str | None,
-    adapter: Path | None,
-    thinker: Path | None,
-    writer: Path | None,
+    adapter: str | Path | None,
+    thinker: str | Path | None,
+    writer: str | Path | None,
     route: str | None,
     device: str | None,
 ) -> tuple[ChainedModel, Tokenizer, Route, str]:
@@ -38,35 +51,53 @@ def resolve_demo_model(
             raise ValueError("pass --thinker and --writer together without --adapter or --base")
         if route and route != Route.COMPOSE.value:
             raise ValueError("composed demo uses route compose")
-        think_info = read_manifest(thinker)
-        writer_info = read_manifest(writer)
-        if think_info["model_snapshot"] != writer_info["model_snapshot"]:
+        think_path = resolve_adapter(thinker)
+        writer_path = resolve_adapter(writer)
+        think_info = read_manifest(think_path)
+        writer_info = read_manifest(writer_path)
+        if _snapshot_key(think_info) != _snapshot_key(writer_info):
             raise ValueError("thinker and writer must share the same model snapshot")
         resolved_device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         model, tok = load_base(
-            str(think_info["model_snapshot"]), int(think_info["settings"]["seed"]), resolved_device
+            str(think_info["model_snapshot"]),
+            int(think_info["settings"]["seed"]),
+            resolved_device,
+            revision=think_info.get("model_revision"),
+            local_files_only=False,
         )
-        attach_run(model, thinker, "think")
-        attach_run(model, writer, "writer")
-        return model.eval(), tok, Route.COMPOSE, f"compose ({thinker.name} + {writer.name})"
+        attach_run(model, think_path, "think")
+        attach_run(model, writer_path, "writer")
+        return model.eval(), tok, Route.COMPOSE, f"compose ({think_path.name} + {writer_path.name})"
     if adapter:
         if base:
             raise ValueError("do not combine --base with --adapter")
-        info = read_manifest(adapter)
+        adapter_path = resolve_adapter(adapter)
+        info = read_manifest(adapter_path)
         cfg = info["settings"]
         resolved_route = Route(route or cfg["route"])
         if resolved_route == Route.COMPOSE:
             raise ValueError("use --thinker and --writer for compose")
         resolved_device = device or ("cuda" if torch.cuda.is_available() else "cpu")
-        model, tok = load_base(str(info["model_snapshot"]), int(cfg["seed"]), resolved_device)
-        attach_run(model, adapter, "adapter")
-        return model.eval(), tok, resolved_route, f"{adapter.name} (route={resolved_route.value})"
+        model, tok = load_base(
+            str(info["model_snapshot"]),
+            int(cfg["seed"]),
+            resolved_device,
+            revision=info.get("model_revision"),
+            local_files_only=False,
+        )
+        attach_run(model, adapter_path, "adapter")
+        return (
+            model.eval(),
+            tok,
+            resolved_route,
+            f"{adapter_path.name} (route={resolved_route.value})",
+        )
     if not base:
         raise ValueError("specify --base, --adapter, or both --thinker and --writer")
     if route and route != Route.BASE.value:
         raise ValueError("base-only demo uses route base")
     resolved_device = device or ("cuda" if torch.cuda.is_available() else "cpu")
-    model, tok = load_base(snapshot(base), 0, resolved_device)
+    model, tok = load_base(snapshot(base, local_files_only=False), 0, resolved_device)
     return model.eval(), tok, Route.BASE, f"base ({base})"
 
 
@@ -197,9 +228,9 @@ def main(argv: list[str] | None = None) -> None:
         description="Interactive streaming demo for Chained Transformer specialist switching"
     )
     parser.add_argument("--base")
-    parser.add_argument("--adapter", type=Path)
-    parser.add_argument("--thinker", type=Path)
-    parser.add_argument("--writer", type=Path)
+    parser.add_argument("--adapter")
+    parser.add_argument("--thinker")
+    parser.add_argument("--writer")
     parser.add_argument("--route", choices=[r.value for r in Route])
     parser.add_argument("--system")
     parser.add_argument("--prompt")
