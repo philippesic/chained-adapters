@@ -115,11 +115,13 @@ Record a go, revision or stop decision after each phase before scaling.
   - Formal closeout recorded in [results/pareto-switching-alpha/result.md](../results/pareto-switching-alpha/result.md)
     with standalone SVG plots in `docs/assets/`. All `final` benchmark splits
     remain untouched.
+  - Published [philippesic/Qwen3-4B-Chained-Adapters](https://huggingface.co/philippesic/Qwen3-4B-Chained-Adapters)
+    (`thinker/`, `writer-genz/`, matched `controls/`, `DATA_CARD.md`, `NOTICE`,
+    `LICENSE`, `SHA256SUMS`, and Model Card) and updated the GitHub README,
+    logo, `LICENSE`, `CITATION.cff`, and `hf://` streaming demo loader.
 
 ## Next
 
-1. Decide with Philip whether to upload the two ~58 MB alpha LoRA checkpoints
-   (`prose_8e4` and `think_3e4`) to Hugging Face or keep weights local.
-2. Decide on post-alpha direction: (a) second extreme persona (`toddler` /
+1. Decide on post-alpha direction: (a) second extreme persona (`toddler` /
    `ultra-terse`) or multi-seed replication, (b) `final` held-out benchmark
    confirmation on locked configs, or (c) stronger RL/GRPO Thinker training.

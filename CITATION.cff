@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: If you use Chained Transformer, please cite it as below.
+title: "Chained Transformer: hot-swapping independently trained LoRA specialists inside one shared KV cache"
+type: software
+authors:
+  - family-names: Pesic
+    given-names: Philip
+license: Apache-2.0
+repository-code: https://github.com/philippesic/chained-transformer
+url: https://huggingface.co/philippesic/Qwen3-4B-Chained-Adapters
+version: 0.1.0-alpha
+date-released: 2026-12-20
+keywords:
+  - lora
+  - specialist switching
+  - modular adapters
+  - kv cache
+  - qwen3
