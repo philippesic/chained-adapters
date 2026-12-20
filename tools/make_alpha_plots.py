@@ -341,22 +341,22 @@ def build_phase1_screen_svg(screen_summary: dict[str, Any], out_path: Path) -> N
     legend_items = [
         ("Multi-switch (prose)", PALETTE["prose"], ""),
         ("Single-switch (answer)", PALETTE["answer"], "4 3"),
-        ("Static + replay/KL (always)", PALETTE["always"], ""),
+        ("Static + replay/KL", PALETTE["always"], ""),
         ("Static no replay (plain)", PALETTE["plain"], "2 2"),
-        ("Same prose weights, no switch", PALETTE["static_prose"], "6 3"),
+        ("Same weights, no switch", PALETTE["static_prose"], "6 3"),
     ]
     leg_parts: list[str] = []
     lx = 16.0
     for label, color, dash in legend_items:
         da = f' stroke-dasharray="{dash}"' if dash else ""
         leg_parts.append(
-            f'<line x1="{lx:.1f}" y1="36" x2="{lx + 18:.1f}" y2="36" '
+            f'<line x1="{lx:.1f}" y1="36" x2="{lx + 16:.1f}" y2="36" '
             f'stroke="{color}" stroke-width="2.5"{da}/>'
         )
         leg_parts.append(
-            f'<text x="{lx + 23:.1f}" y="40" font-size="11" fill="#334155">{_esc(label)}</text>'
+            f'<text x="{lx + 21:.1f}" y="40" font-size="10.5" fill="#334155">{_esc(label)}</text>'
         )
-        lx += 36 + len(label) * 6.0
+        lx += 34 + len(label) * 5.8
 
     p1 = _scatter_panel(
         16,
@@ -418,8 +418,8 @@ def _bar_group_svg(
     ymax: float = 100.0,
     unit: str = "%",
 ) -> str:
-    w, h = 888.0, 320.0
-    ml, mr, mt, mb = 52.0, 24.0, 62.0, 48.0
+    w, h = 960.0, 344.0
+    ml, mr, mt, mb = 50.0, 22.0, 62.0, 62.0
     pw, ph = w - ml - mr, h - mt - mb
     parts: list[str] = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w:.0f} {h:.0f}" '
@@ -449,7 +449,7 @@ def _bar_group_svg(
     seen_legend: list[tuple[str, str]] = []
     for gi, (glabel, bars) in enumerate(groups):
         gx = ml + gi * gw
-        pad = gw * 0.12
+        pad = gw * 0.08
         bw = (gw - 2 * pad) / max(1, len(bars))
         for bi, (blabel, val, color) in enumerate(bars):
             if (blabel, color) not in seen_legend:
@@ -463,8 +463,8 @@ def _bar_group_svg(
             )
             parts.append(
                 f'<text x="{bx + max(4.0, bw - 3.0) / 2:.1f}" y="{by - 4:.1f}" '
-                f'text-anchor="middle" font-size="9" font-weight="600" fill="#0f172a">'
-                f"{val:.1f}</text>"
+                f'text-anchor="middle" font-size="8.5" font-weight="600" fill="#0f172a">'
+                f"{val:.0f}</text>"
             )
         parts.append(
             f'<text x="{gx + gw / 2:.1f}" y="{mt + ph + 18:.1f}" text-anchor="middle" '
@@ -472,15 +472,20 @@ def _bar_group_svg(
         )
 
     lx = ml
+    ly = h - 22.0
     for label, color in seen_legend:
+        item_w = 28 + len(label) * 6.4
+        if lx + item_w > w - mr:
+            lx = ml
+            ly += 16.0
         parts.append(
-            f'<rect x="{lx:.1f}" y="{h - 18:.1f}" width="10" height="10" rx="2" fill="{color}"/>'
+            f'<rect x="{lx:.1f}" y="{ly - 9:.1f}" width="10" height="10" rx="2" fill="{color}"/>'
         )
         parts.append(
-            f'<text x="{lx + 14:.1f}" y="{h - 9:.1f}" font-size="10.5" fill="#334155">'
+            f'<text x="{lx + 14:.1f}" y="{ly:.1f}" font-size="10.5" fill="#334155">'
             f"{_esc(label)}</text>"
         )
-        lx += 26 + len(label) * 6.1
+        lx += item_w
 
     parts.append("</svg>\n")
     return "\n".join(parts)
@@ -494,15 +499,16 @@ def build_full_comparison_svg(
         ("base", "Base", PALETTE["base"]),
         ("prompted", "Prompted", PALETTE["prompted"]),
         ("prose_8e4", "Writer (prose)", PALETTE["prose"]),
-        ("answer_8e4", "Single-switch", PALETTE["answer"]),
         ("always_8e4", "Static+KL", PALETTE["always"]),
     ]
     for key in sorted(p2_full):
         if key.startswith("think_"):
-            order.append((key, f"Thinker ({key})", PALETTE["think"]))
-        elif key.startswith("always_think"):
+            order.append((key, "Thinker (think)", PALETTE["think"]))
+    for key in sorted(p2_full):
+        if key.startswith("always_think"):
             order.append((key, "Always-Think", PALETTE["always_think"]))
-        elif key.startswith("compose__"):
+    for key in sorted(p2_full):
+        if key.startswith("compose__"):
             order.append((key, "Compose (T+W)", PALETTE["compose"]))
     present = [(k, lbl, col) for k, lbl, col in order if k in combined]
     if not present:
