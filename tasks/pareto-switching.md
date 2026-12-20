@@ -46,7 +46,10 @@ See the [experiment protocol](../docs/experiment.md) and
    evaluations resolves whether mid-response switching dominates static
    adaptation on `(persona adherence, technical accuracy)` on genuinely mixed
    prose+code and regression benchmarks.
-3. **Phase 2 (Unchained Thinker + composition):** Deferred until Phase 1 verdict.
+3. **Phase 2 (Unchained Thinker + composition):** Train a concise,
+   execution-verified Thinker (`--route think --supervise think`), verify early
+   gate vs static `always_think` controls, and evaluate zero-joint-training
+   composition (`compose`: `think_3e4` + `prose_8e4`) on full dev suites.
 
 Record a go, revision or stop decision after each phase before scaling.
 
@@ -95,14 +98,28 @@ Record a go, revision or stop decision after each phase before scaling.
     holding `mixed_code_32 >= 65.6%` and `ifeval_32` within 3 pts of `base`, and
     `compose` hits `mc_adh >= 0.85` with zero thinking leakage; otherwise revise
     before spending full-eval budget. Stall threshold 20m; fail on OOM/Traceback.
+- 2026-12-20 — **Alpha release (`v0.1.0-alpha`) complete — full Phase 1 + Judge + Phase 2 + Compose + Live Demo:**
+  - Full Phase 1 dev eval (`ct:p1-full2`, 15h04m), blinded `Qwen3-14B-Q4_K_M` judge
+    + paired 95% bootstrap CIs (`ct:p1-judge2`, 4m36s), and full Phase 2 dev eval
+    + `compose__think_3e4` (`ct:p2-full2`, 10h11m) all exited 0 on `5080-UBUNTU`.
+  - Headline result: zero-joint-training `compose__think_3e4` (`think_3e4` +
+    `prose_8e4` in one shared KV cache) leads `mixed_code_160` (`81.2%` vs `base`
+    `68.1%`, `prose_8e4` `78.8%`, `always_8e4` `77.5%`), preserves 100% of
+    `think_3e4`'s `MATH500` (`80.8%` vs `base` `73.6%`, cap hits `33 -> 24`,
+    thinking `-21.5%`) and `HumanEval+` (`76.2%` vs `base` `72.6%`), and sustains
+    `0.956` mixed-code Gen Z voice (`0.66/0.80/0.69/0.80` across 4 persistent
+    turns) with zero `<think>` leakage.
+  - Runtime slot witnesses verified across all 9 conditions and live GPU streaming
+    CLI demo verified (`chained_transformer.demo` with `--thinker`/`--writer` and
+    `--adapter ... --compare`).
+  - Formal closeout recorded in [results/pareto-switching-alpha/result.md](../results/pareto-switching-alpha/result.md)
+    with standalone SVG plots in `docs/assets/`. All `final` benchmark splits
+    remain untouched.
 
 ## Next
 
-1. Generate Phase 2 verified concise Thinker dataset (`480` problems × `3` draws)
-   via `jobwatch` and run Phase 2 train + `n=32` screen + `compose` early gate.
-2. Build interactive streaming CLI demo (`chained_transformer/demo.py`) + tests
-   while GPU runs.
-3. Run full Phase 1 + Phase 2 dev evals, blinded judge, and Pareto plots.
-4. Update `README.md`, `FINDINGS.md`, `tasks/pareto-switching.md`, run
-   `tools.check` + `jobwatch done-check`, commit, push `main`, and tag
-   `v0.1.0-alpha`.
+1. Decide with Philip whether to upload the two ~58 MB alpha LoRA checkpoints
+   (`prose_8e4` and `think_3e4`) to Hugging Face or keep weights local.
+2. Decide on post-alpha direction: (a) second extreme persona (`toddler` /
+   `ultra-terse`) or multi-seed replication, (b) `final` held-out benchmark
+   confirmation on locked configs, or (c) stronger RL/GRPO Thinker training.

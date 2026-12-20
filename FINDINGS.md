@@ -1,27 +1,68 @@
 # Findings
 
-## What carries into the Pareto-switching study
+## Alpha release: Pareto specialist switching and zero-joint-training composition (`v0.1.0-alpha`)
+
+- [Pareto specialist switching & Thinker+Writer composition (alpha)](results/pareto-switching-alpha/result.md)
+  (2026-12-20, RTX 5080, `Qwen/Qwen3-4B`, dev splits; `final` splits untouched):
+  - **Zero-joint-training composition (`compose__think_3e4` = `think_3e4` + `prose_8e4`)**
+    combines an independently trained concise Thinker LoRA (305 execution-verified
+    math/code traces) and an independently trained extreme Gen Z Writer LoRA (768
+    placeholder-protected traces) inside one shared KV cache. It achieves the
+    highest `mixed_code_160` joint pass rate of all 9 evaluated conditions
+    (**81.2%**, +13.1 pts vs `base` 68.1%), preserves 100% of `think_3e4`'s
+    `MATH500` (**80.8%**, +7.2 pts vs `base`, -21.5% thinking tokens, cap hits
+    33 -> 24) and `HumanEval+` (**76.2%**, +3.6 pts) gains, and sustains the
+    strongest multi-turn Gen Z voice (**0.956** mixed-code, `0.66 -> 0.80 -> 0.69
+    -> 0.80` over 4 persistent turns) with zero `<think>` leakage (`0.117` vs
+    `base` `0.116`). Runtime slot witnesses confirm `think` tokens are
+    bit-identical between `think_3e4` and `compose__think_3e4`, `writer` fires
+    only on `prose`, and `technical` code spans execute with 0 adapter calls.
+  - **Switching completely prevents high-LR adapter collapse.** Running the exact
+    same `prose_8e4` weights without mid-response switching (`prose_8e4__as_always`)
+    collapses `mixed_code_160` from **78.8% to 0.0%** (+78.8 pts, 95% CI
+    `[+72.5, +85.0]`), `HumanEval+` from **69.5% to 13.4%**, `MATH500` from
+    **71.2% to 25.6%**, and `IFEval` from **59.4% to 12.5%**. Unregularized static
+    `plain_8e4` likewise collapsed to `0.0%` mixed-code on the `n=32` screen.
+  - **Honest caveats:**
+    1. With clean placeholder-protected data plus matched replay and KL
+       regularization (`--replay 0.25 --kl 0.1`), static `always_8e4` matched
+       single-adapter `prose_8e4` on `mixed_code_160` (`77.5%` vs `78.8%`,
+       blinded 14B judge adherence `4.25` vs `4.17`) and scored higher on
+       `HumanEval+` (`78.0%` vs `69.5%`, via shorter thinking). Because `always_8e4`
+       couples voice and reasoning weights, it cannot compose modularly with an
+       independent Thinker and trails `compose__think_3e4` on `mixed_code_160`
+       (`77.5%` vs `81.2%`) and `MATH500` (`72.8%` vs `80.8%`).
+    2. Multi-switch (`prose_8e4`) and single-switch (`answer_8e4`) tied on all
+       single-turn dev benchmarks (`78.8%` mc, `71.2%` MATH500, `4.17` judge
+       adherence) because clean data kept slang out of code blocks (`0.11` vs
+       `0.10` comment markers/100w); multi-switch retains a structural zero-adapter
+       guarantee on `technical` spans and avoided `answer_8e4`'s Turn-4 persistent
+       voice dip (`0.65` vs `0.44`, `n=8`).
+    3. `think_3e4` alone *raised* `ifeval_32` to **87.5%** (`base` and
+       `always_think_3e4` `81.2%`, zero alignment tax) while dipping slightly on
+       `mixed_code_160` (`63.7%` vs `base` `68.1%`, fully recovered to `81.2%`
+       under `compose`). Adding the aggressive lowercase Gen Z Writer trades off
+       formal IFEval compliance (`prose_8e4` `59.4%`, `compose__think_3e4` `50.0%`).
+
+## What carried into the Pareto-switching study
 
 Earlier studies proved that mid-response routing structurally isolates untouched
-modes bit-for-bit, while also revealing three traps the new
-[experiment protocol](docs/experiment.md) explicitly avoids:
+modes bit-for-bit, while also revealing three traps the
+[experiment protocol](docs/experiment.md) explicitly avoided:
 
 1. **Format mismatch causes fake interference.** The [4B writing failure](results/lora-4b-screening/result.md)
    trained on raw StackExchange answers with empty thinking, taking on a forum
    persona and breaking tasks. Rewriting prose after the model's own verified
-   thinking separates true interference from data-format damage.
+   thinking separated true interference from data-format damage.
 2. **Post-thinking code-only repair has almost no ceiling.** [Prefix reachability](results/prefix-reachability/result.md)
    showed that once thinking commits to a wrong plan, a code-only adapter
-   recovers 0 of 7 failures—which motivates optimizing the `think` slot directly
+   recovers 0 of 7 failures—which motivated optimizing the `think` slot directly
    for technical gains while keeping the `prose` slot for voice and extreme
    personas.
 3. **Unmatched replay biases plain controls.** [B5 pilot](results/b5-pilot/result.md)
    shrank plain fine-tuning's thinking 5× via short replay traces. Comparing full
-   Pareto curves across matched update strengths avoids mistaking replay bias or
+   Pareto curves across matched update strengths avoided mistaking replay bias or
    a gentler learning rate for a routing win.
-
-No GPU results exist yet for the extreme-persona Pareto sweep or composable
-Thinker + Writer runs.
 
 ## Earlier studies
 
